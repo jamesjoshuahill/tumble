@@ -1,12 +1,17 @@
-# Tumble
+# Tumble's Adventures
 
-The first playable level of a momentum platform game for the browser, made with
+A two-level momentum platform game for the browser, made with
 [Phaser](https://phaser.io), TypeScript and [Vite](https://vite.dev).
 
-You are Tumble, a pangolin in a scarf. Run through Lantern Mesa, get round
-four loops, collect rings, bounce on the clockwork Kettlers and reach the lantern
-gate. The characters and art are original, and are drawn in code at start-up, so
-there are no image files.
+You are Tumble, a pangolin in a scarf. Run through each level, get round the
+loops, collect rings, bounce on the enemies and reach the lantern gate:
+
+1. **Land of the Kettlers**, home of the clockwork Kettlers.
+2. **Dunes of Doom**, a desert where sand monsters creep along under the sand and
+   burst out. Finish level 1 to unlock it.
+
+The characters and art are original, and are drawn in code at start-up, so there
+are no image files.
 
 ## Run it
 
@@ -40,28 +45,34 @@ npm run preview
 | Left / Right or A / D | Run                                  |
 | Space, Up or W        | Jump (hold for a higher jump)        |
 | R                     | Restart the level                    |
-| Enter                 | Play again, after finishing          |
+| Esc                   | Back to the title and level choice   |
+| Enter                 | Play the chosen level, or carry on   |
 
 ## How it plays
 
 - You build up speed gradually. Going downhill makes you faster, uphill slower.
 - You need a run-up for the loops. Too slow and you slide back down.
-- Jumping curls you into a ball, which defeats Kettlers.
-- Running into a Kettler loses all your rings. With no rings, it sends you back
-  to the last checkpoint, as does falling into the pit.
-- Checkpoints aren't marked. They are the start, just after the first loop, and
-  just after the pit. Going back to one resets your rings and brings back every ring
-  and Kettler.
+- Jumping curls you into a ball, which defeats enemies.
+- A shuddering mound of sand is a sand monster about to burst out. Buried
+  monsters can't hurt you or be hit.
+- Running into an enemy loses all your rings. With no rings, it sends you back to
+  the last checkpoint, as does falling into a pit.
+- Checkpoints are lantern posts, which light up as you pass. Going back to one
+  resets your rings and brings back every ring and enemy.
+- Your browser remembers which levels you have unlocked. To lock them again,
+  clear the page's site data.
 
 ## Code
 
 | File                       | What it does                                         |
 | -------------------------- | ---------------------------------------------------- |
 | `src/sim/world.ts`         | Movement, collisions and rules; feel is in `TUNING`  |
-| `src/sim/level.ts`         | The level layout: ground, rings, enemies, finish     |
+| `src/sim/level.ts`         | Both level layouts, and the order they come in       |
 | `src/sim/track.ts`         | Ground shapes: slopes, ramps, loops and pits         |
 | `src/scenes/LevelScene.ts` | Input, camera, animation and on-screen text          |
-| `src/art.ts`               | Draws all the art                                    |
+| `src/scenes/TitleScene.ts` | Title screen and level choice                        |
+| `src/progress.ts`          | Remembers unlocked levels                            |
+| `src/art.ts`               | Draws all the art; each level's colours in `THEMES`  |
 | `tests/world.test.ts`      | Plays the simulation without a browser               |
 
 The simulation in `src/sim` doesn't use Phaser, so the tests can run it directly

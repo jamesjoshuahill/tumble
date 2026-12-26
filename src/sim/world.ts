@@ -1,4 +1,4 @@
-import { ENEMY_RADIUS, createLevel, groundY, type Level } from './level.ts';
+import { LEVELS, groundY, type Level } from './level.ts';
 import type { Sample, Track } from './track.ts';
 
 /** The simulation always advances by this much, whatever the frame rate. */
@@ -33,6 +33,10 @@ export const TUNING = {
 const STANDABLE_NY = -0.05;
 const RING_RADIUS = 18;
 const ENEMY_SPEED = 60;
+/** A sand monster hides, bursts out, stays up, then sinks: seconds for each. */
+const MONSTER = { hide: 1.6, rise: 0.3, stay: 1.3, sink: 0.4 };
+/** Sand monsters can hurt, and be hit, once they are this far out. */
+const MONSTER_ACTIVE = 0.6;
 const LEFT_EDGE = 30;
 
 export interface Input {
@@ -46,6 +50,7 @@ export type GameEvent =
   | { type: 'ring'; index: number }
   | { type: 'enemy'; index: number }
   | { type: 'hurt'; lost: number }
+  | { type: 'checkpoint'; index: number }
   | { type: 'respawn' }
   | { type: 'finish' };
 
@@ -70,21 +75,23 @@ export interface Player {
 }
 
 export class World {
-  readonly level: Level = createLevel();
+  readonly level: Level;
   readonly player: Player;
   rings = 0;
   defeated = 0;
   time = 0;
   finished = false;
   private started = false;
-  private checkpoint = 0;
+  /** Index of the last checkpoint reached. */
+  checkpoint = 0;
   private airTime = 0;
   private jumpWanted = 0;
   private jumpHeld = false;
   private canCutJump = false;
   private events: GameEvent[] = [];
 
-  constructor() {
+  constructor(level: Level = LEVELS[0].create()) {
+    this.level = level;
     this.player = {
       x: 0, y: 0, vx: 0, vy: 0, track: null, s: 0, speed: 0, angle: 0,
       facing: 1, ball: false, hurt: false, invulnerable: 0,
@@ -291,6 +298,14 @@ export class World {
   private stepEnemies(): void {
     for (const e of this.level.enemies) {
       if (!e.alive) continue;
+      if (e.kind === 'sandMonster') {
+        e.clock = (e.clock + DT) % (MONSTER.hide + MONSTER.rise + MONSTER.stay + MONSTER.sink);
+        const out = e.clock - MONSTER.hide;
+        const sinking = out - MONSTER.rise - MONSTER.stay;
+        e.up = clamp(sinking > 0 ? 1 - sinking / MONSTER.sink : out / MONSTER.rise, 0, 1);
+        e.y = e.ground + e.radius * (1 - 2 * e.up);
+        if (e.up > 0) continue; // It only moves about while buried.
+      }
       e.x += e.dir * ENEMY_SPEED * DT;
       if (e.x <= e.minX) e.dir = 1;
       else if (e.x >= e.maxX) e.dir = -1;
@@ -312,8 +327,8 @@ export class World {
     const p = this.player;
     if (this.finished) return;
     this.level.enemies.forEach((e, index) => {
-      if (!e.alive || p.hurt) return;
-      if (Math.hypot(e.x - p.x, e.y - p.y) > TUNING.radius + ENEMY_RADIUS) return;
+      if (!e.alive || p.hurt || e.up < MONSTER_ACTIVE) return;
+      if (Math.hypot(e.x - p.x, e.y - p.y) > TUNING.radius + e.radius) return;
       const stomp = !p.track && p.vy > 0 && p.y < e.y - 8;
       if (p.ball || stomp) {
         e.alive = false;
@@ -360,7 +375,10 @@ export class World {
       return;
     }
     p.x = Math.min(p.x, width);
-    if (p.track && checkpoints[this.checkpoint + 1] <= p.x) this.checkpoint++;
+    if (p.track && checkpoints[this.checkpoint + 1] <= p.x) {
+      this.checkpoint++;
+      this.events.push({ type: 'checkpoint', index: this.checkpoint });
+    }
     if (!this.finished && p.x >= finishX) {
       this.finished = true;
       this.events.push({ type: 'finish' });

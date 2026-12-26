@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { LEVELS } from '../src/sim/level.ts';
 import { DT, TUNING, World, type GameEvent, type Input } from '../src/sim/world.ts';
 
 const RIGHT: Input = { move: 1, jump: false };
@@ -38,7 +39,10 @@ const loopOf = (w: World) => w.level.tracks.flatMap((t) => t.loops)[0];
 function bot(w: World): Input {
   const p = w.player;
   const threat = w.level.enemies.some((e) => e.alive && e.x > p.x && e.x - p.x < 60 + p.vx * 0.3);
-  return { move: 1, jump: p.track ? threat : p.ball };
+  const track = p.track;
+  // On the stepping stones, jump from the edge.
+  const edge = track?.kind === 'platform' && track.length - p.s < 40;
+  return { move: 1, jump: track ? threat || edge : p.ball };
 }
 
 test('running builds up to top speed and coasts to a stop', () => {
@@ -82,11 +86,11 @@ test('slopes speed you up downhill and slow you down uphill', () => {
 });
 
 test('a running player goes right round every loop, in both directions', () => {
-  const count = new World().level.tracks.flatMap((t) => t.loops).length;
-  assert.equal(count, 4);
-  for (let n = 0; n < count * 2; n++) {
+  for (const info of LEVELS) for (let n = 0; n < 8; n++) {
     const dir = n % 2 ? -1 : 1;
-    const w = new World();
+    const w = new World(info.create());
+    assert.equal(w.level.tracks.flatMap((t) => t.loops).length, 4);
+    w.level.enemies.length = 0;
     const loop = w.level.tracks.flatMap((t) => t.loops)[n >> 1];
     const [entry, exit] = dir > 0 ? [loop.cx, loop.cx + loop.shift] : [loop.cx + loop.shift, loop.cx];
     place(w, entry - dir * 350, dir * 540);
@@ -95,7 +99,7 @@ test('a running player goes right round every loop, in both directions', () => {
       if (w.player.track && Math.abs(w.player.angle) > 3) upsideDown = true;
       return { move: dir, jump: false };
     }, (w) => (w.player.x - exit) * dir > loop.r + 20, 4);
-    assert.ok(upsideDown, `went over the top of loop ${n >> 1}, direction ${dir}`);
+    assert.ok(upsideDown, `went over the top of ${info.name} loop ${n >> 1}, direction ${dir}`);
     assert.ok(w.player.track, 'still on the ground');
   }
 });
@@ -155,9 +159,47 @@ test('falling into the pit returns you to a checkpoint', () => {
   assert.ok(w.player.track, 'standing again');
 });
 
-test('the pit can be crossed slowly, using the platforms', () => {
+test('a hit with no rings goes back to the last checkpoint reached', () => {
   const w = new World();
-  const [left, right] = w.level.tracks.filter((t) => t.kind === 'wall').map((t) => t.minX);
+  const reached = w.level.checkpoints[1];
+  place(w, reached - 20, 200);
+  const lit = wait(w, RIGHT, 0.3);
+  assert.ok(lit.some((ev) => ev.type === 'checkpoint' && ev.index === 1));
+  const e = w.level.enemies[2]; // The first one after it.
+  w.level.rings.length = 0;
+  w.rings = 0;
+  place(w, e.x - 80, 200);
+  const events = run(w, () => RIGHT, () => w.player.x < reached + 5, 1);
+  assert.ok(events.some((ev) => ev.type === 'respawn'));
+  assert.ok(Math.abs(w.player.x - reached) < 5);
+});
+
+test('sand monsters are harmless buried, and hurt once out', () => {
+  const w = new World(LEVELS[1].create());
+  const e = w.level.enemies[0];
+  e.minX = e.maxX = e.x;
+  place(w, e.x, 0);
+  w.rings = 5;
+  run(w, () => IDLE, () => e.up === 0, 3);
+  w.player.invulnerable = 0;
+  w.player.hurt = false;
+  place(w, e.x, 0);
+  w.rings = 5;
+  const buried = run(w, () => IDLE, () => e.up > 0, 3);
+  assert.ok(!buried.some((ev) => ev.type === 'hurt'));
+  const out = wait(w, IDLE, 0.4);
+  assert.ok(out.some((ev) => ev.type === 'hurt'));
+});
+
+test('every pit can be crossed slowly, using the platforms', () => {
+  const pits = LEVELS.flatMap((info) => {
+    const walls = info.create().tracks.filter((t) => t.kind === 'wall').map((t) => t.minX);
+    return walls.flatMap((x, i) => (i % 2 ? [] : [{ info, left: x, right: walls[i + 1] }]));
+  });
+  assert.equal(pits.length, 3);
+  for (const { info, left, right } of pits) {
+  const w = new World(info.create());
+  w.level.enemies.length = 0;
   const stones = w.level.tracks.filter((t) => t.kind === 'platform' && t.minX > left && t.maxX < right);
   // From rest at the foot of the ramp, run up and off the end.
   place(w, left - 400, 0);
@@ -176,13 +218,14 @@ test('the pit can be crossed slowly, using the platforms', () => {
     // Brake and settle near the middle before the next hop.
     run(w, steer(false), (w) => Math.abs(w.player.speed) < 40 && Math.abs(w.player.x - centre) < 40, 3);
   }
+  }
 });
 
-test('the level can be finished', () => {
-  const w = new World();
+for (const info of LEVELS) test(`${info.name} can be finished`, () => {
+  const w = new World(info.create());
   const events = run(w, bot, (w) => w.finished, 90);
   const count = (type: GameEvent['type']) => events.filter((e) => e.type === type).length;
-  console.log(`finished in ${w.time.toFixed(1)}s, ${w.rings}/${w.level.rings.length} rings, ` +
+  console.log(`${info.name}: finished in ${w.time.toFixed(1)}s, ${w.rings}/${w.level.rings.length} rings, ` +
     `${w.defeated} enemies, hurt ${count('hurt')}, respawned ${count('respawn')}`);
   assert.equal(count('respawn'), 0);
   wait(w, RIGHT, 4);

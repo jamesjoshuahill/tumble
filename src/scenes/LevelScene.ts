@@ -1,21 +1,26 @@
 import * as Phaser from 'phaser';
-import { CHUNK_W, RUN_FRAMES, SPRITE_SCALE, createArt } from '../art.ts';
-import { groundY } from '../sim/level.ts';
+import { CHUNK_W, RUN_FRAMES, SPRITE_SCALE, createBackdrop, createSprites, createTerrain } from '../art.ts';
+import { isUnlocked, unlock } from '../progress.ts';
+import { LEVELS, groundY, type LevelInfo } from '../sim/level.ts';
 import { DT, World, type GameEvent, type Input } from '../sim/world.ts';
-import { VIEW_H, VIEW_W } from '../view.ts';
+import { FONT, VIEW_H, VIEW_W } from '../view.ts';
 
-const FONT = 'ui-rounded, "Avenir Next", "Trebuchet MS", "Segoe UI", sans-serif';
-const DEPTH = { back: 0, ground: 10, items: 20, hero: 30, front: 40, effects: 45, hud: 100 };
+const DEPTH = { buried: 5, ground: 10, items: 20, hero: 30, front: 40, effects: 45, hud: 100 };
 
-type Keys = Record<'LEFT' | 'RIGHT' | 'UP' | 'A' | 'D' | 'W' | 'SPACE' | 'R' | 'ENTER', Phaser.Input.Keyboard.Key>;
+type Keys = Record<'LEFT' | 'RIGHT' | 'UP' | 'A' | 'D' | 'W' | 'SPACE' | 'R' | 'ENTER' | 'ESC', Phaser.Input.Keyboard.Key>;
 
 /** Draws the simulation and feeds it input. No game rules live here. */
 export class LevelScene extends Phaser.Scene {
   world!: World;
+  private index = 0;
+  private info!: LevelInfo;
   private keys!: Keys;
   private hero!: Phaser.GameObjects.Image;
   private ringSprites: Phaser.GameObjects.Image[] = [];
   private enemySprites: Phaser.GameObjects.Image[] = [];
+  private mounds: Phaser.GameObjects.Image[] = [];
+  private lanterns: Phaser.GameObjects.Image[] = [];
+  private notice: Phaser.GameObjects.Text | null = null;
   private far!: Phaser.GameObjects.TileSprite;
   private near!: Phaser.GameObjects.TileSprite;
   private hud!: Phaser.GameObjects.Text;
@@ -30,33 +35,51 @@ export class LevelScene extends Phaser.Scene {
     super('level');
   }
 
+  init(data: { index?: number }): void {
+    const index = data.index ?? 0;
+    this.index = isUnlocked(index) ? index : 0;
+    this.info = LEVELS[this.index];
+  }
+
   create(): void {
-    this.world = new World();
+    this.world = new World(this.info.create());
+    this.notice = null;
     this.spareTime = this.lookAhead = this.runPhase = 0;
     const { level, player } = this.world;
-    createArt(this, level);
+    const { id } = this.info;
+    createSprites(this);
+    createBackdrop(this, id);
+    const tops = createTerrain(this, id, level);
 
-    this.add.image(0, 0, 'sky').setOrigin(0).setDisplaySize(VIEW_W, VIEW_H).setScrollFactor(0);
-    this.far = this.add.tileSprite(0, VIEW_H - 420, VIEW_W, 420, 'far').setOrigin(0).setScrollFactor(0);
-    this.near = this.add.tileSprite(0, VIEW_H - 360, VIEW_W, 360, 'near').setOrigin(0).setScrollFactor(0);
+    this.add.image(0, 0, `${id}-sky`).setOrigin(0).setDisplaySize(VIEW_W, VIEW_H).setScrollFactor(0);
+    if (id === 'dunes') this.add.image(980, 250, 'sun').setScale(SPRITE_SCALE).setScrollFactor(0);
+    this.far = this.add.tileSprite(0, VIEW_H - 420, VIEW_W, 420, `${id}-far`).setOrigin(0).setScrollFactor(0);
+    this.near = this.add.tileSprite(0, VIEW_H - 360, VIEW_W, 360, `${id}-near`).setOrigin(0).setScrollFactor(0);
 
-    for (let i = 0; i * CHUNK_W < level.width; i++) {
-      this.add.image(i * CHUNK_W, 0, `ground${i}`).setOrigin(0).setDepth(DEPTH.ground);
-    }
+    tops.forEach((top, i) => {
+      this.add.image(i * CHUNK_W, top, `${id}-ground${i}`).setOrigin(0).setDepth(DEPTH.ground);
+    });
     level.tracks.flatMap((t) => t.loops).forEach((loop, i) => {
       // You go in, in front of the left side, and come out behind the right.
       const x = loop.cx + loop.shift / 2;
-      this.add.image(x, loop.cy, `loop${i}-out`).setDepth(DEPTH.ground + 1);
-      this.add.image(x, loop.cy, `loop${i}-in`).setDepth(DEPTH.front);
+      this.add.image(x, loop.cy, `${id}-loop${i}-out`).setDepth(DEPTH.ground + 1);
+      this.add.image(x, loop.cy, `${id}-loop${i}-in`).setDepth(DEPTH.front);
     });
     const gateY = groundY(level.tracks, level.finishX)! - 150;
     this.add.image(level.finishX, gateY, 'gate-back').setScale(SPRITE_SCALE).setDepth(DEPTH.items);
     this.add.image(level.finishX, gateY, 'gate-front').setScale(SPRITE_SCALE).setDepth(DEPTH.front);
 
+    this.lanterns = level.checkpoints.slice(1).map((x) =>
+      this.add.image(x, groundY(level.tracks, x)! - 50, 'checkpoint-off').setScale(SPRITE_SCALE).setDepth(DEPTH.items));
+
     this.ringSprites = level.rings.map((r) =>
       this.add.image(r.x, r.y, 'ring').setScale(SPRITE_SCALE).setDepth(DEPTH.items));
     this.enemySprites = level.enemies.map((e) =>
-      this.add.image(e.x, e.y, 'kettler0').setScale(SPRITE_SCALE).setDepth(DEPTH.items));
+      // Sand monsters go behind the ground, so that it hides the buried part.
+      this.add.image(e.x, e.y, 'kettler0').setScale(SPRITE_SCALE)
+        .setDepth(e.kind === 'sandMonster' ? DEPTH.buried : DEPTH.items));
+    this.mounds = level.enemies.map((e) =>
+      this.add.image(e.x, e.ground, 'mound').setScale(SPRITE_SCALE).setDepth(DEPTH.items).setVisible(false));
     this.hero = this.add.image(player.x, player.y, 'hero-idle').setScale(SPRITE_SCALE).setDepth(DEPTH.hero);
     this.last = { x: player.x, y: player.y };
 
@@ -65,7 +88,7 @@ export class LevelScene extends Phaser.Scene {
 
     const keyboard = this.input.keyboard;
     if (!keyboard) throw new Error('This game needs a keyboard');
-    this.keys = keyboard.addKeys('LEFT,RIGHT,UP,A,D,W,SPACE,R,ENTER') as Keys;
+    this.keys = keyboard.addKeys('LEFT,RIGHT,UP,A,D,W,SPACE,R,ENTER,ESC') as Keys;
     // Otherwise a key held while switching windows would stay down.
     const release = () => keyboard.resetKeys();
     this.game.events.on(Phaser.Core.Events.BLUR, release);
@@ -81,9 +104,17 @@ export class LevelScene extends Phaser.Scene {
   update(_time: number, delta: number): void {
     const { keys, world } = this;
     const { JustDown } = Phaser.Input.Keyboard;
-    const again = JustDown(keys.ENTER) && world.finished;
-    if (JustDown(keys.R) || again) {
-      this.scene.restart();
+    if (JustDown(keys.ESC)) {
+      this.scene.start('title', { index: this.index });
+      return;
+    }
+    if (JustDown(keys.R)) {
+      this.scene.restart({ index: this.index });
+      return;
+    }
+    if (JustDown(keys.ENTER) && world.finished) {
+      if (this.index + 1 < LEVELS.length) this.scene.restart({ index: this.index + 1 });
+      else this.scene.start('title', { index: this.index });
       return;
     }
 
@@ -134,14 +165,20 @@ export class LevelScene extends Phaser.Scene {
         .setVisible(e.alive)
         .setPosition(e.x, e.y)
         .setFlipX(e.dir > 0)
-        .setTexture(`kettler${Math.floor(now * 5) % 2}`);
+        .setTexture(`${e.kind === 'sandMonster' ? 'monster' : 'kettler'}${Math.floor(now * 5) % 2}`);
+      // The mound shudders harder just before the monster bursts out.
+      const shudder = e.clock > 1 ? 3 : 1;
+      this.mounds[i]
+        .setVisible(e.alive && e.kind === 'sandMonster' && e.up < 0.5)
+        .setPosition(e.x + Math.sin(now * 45) * shudder, e.ground + 2)
+        .setScale(SPRITE_SCALE, SPRITE_SCALE * (1 + Math.sin(now * 30) * 0.06 * shudder));
     });
 
     this.moveCamera(x, y, dt);
 
     const m = Math.floor(world.time / 60);
     const s = (world.time % 60).toFixed(1).padStart(4, '0');
-    this.hud.setText(`Rings  ${world.rings}\nKettlers  ${world.defeated} / ${world.level.enemies.length}\nTime  ${m}:${s}`);
+    this.hud.setText(`Rings  ${world.rings}\n${this.info.enemies}  ${world.defeated} / ${world.level.enemies.length}\nTime  ${m}:${s}`);
   }
 
   private moveCamera(x: number, y: number, dt: number): void {
@@ -187,7 +224,15 @@ export class LevelScene extends Phaser.Scene {
         this.burst('ring', p.x, p.y, Math.min(event.lost, 16), 150);
         this.cameras.main.shake(160, 0.006);
         break;
+      case 'checkpoint': {
+        const lantern = this.lanterns[event.index - 1];
+        lantern.setTexture('checkpoint-on');
+        this.burst('spark', lantern.x + 12, lantern.y - 26, 8, 60);
+        this.say('Checkpoint!');
+        break;
+      }
       case 'respawn':
+        this.say(this.world.checkpoint > 0 ? 'Back to the checkpoint!' : 'Back to the start!');
         this.last = { x: p.x, y: p.y };
         this.lookAhead = 0;
         this.cameras.main.centerOn(p.x, p.y - 60);
@@ -219,6 +264,14 @@ export class LevelScene extends Phaser.Scene {
     }
   }
 
+  /** A short message near the top of the screen. */
+  private say(text: string): void {
+    this.notice?.destroy();
+    const notice = this.label(VIEW_W / 2, 150, text, 38).setOrigin(0.5);
+    this.notice = notice;
+    this.tweens.add({ targets: notice, alpha: 0, delay: 1300, duration: 400 });
+  }
+
   private label(x: number, y: number, text: string, size: number): Phaser.GameObjects.Text {
     return this.add
       .text(x, y, text, { fontFamily: FONT, fontSize: size, fontStyle: 'bold', color: '#fff6df', align: 'center' })
@@ -229,16 +282,17 @@ export class LevelScene extends Phaser.Scene {
 
   private showIntro(): void {
     this.intro = [
-      this.label(VIEW_W / 2, 190, 'Lantern Mesa', 76).setOrigin(0.5),
-      this.label(VIEW_W / 2, 262, 'Arrow keys or A / D to run,  Space to jump,  R to restart', 26).setOrigin(0.5),
+      this.label(VIEW_W / 2, 190, this.info.name, 76).setOrigin(0.5),
+      this.label(VIEW_W / 2, 262, 'Arrow keys or A / D to run,  Space to jump,  R to restart,  Esc for levels', 26).setOrigin(0.5),
     ];
     // Tumble says hello, in a speech bubble that follows along.
     const bubble = this.add.graphics();
-    bubble.fillStyle(0x3a1a2e).fillRoundedRect(-123, -31, 246, 62, 22).fillTriangle(-62, 26, -26, 26, -54, 52);
-    bubble.fillStyle(0xfff6df).fillRoundedRect(-119, -27, 238, 54, 18).fillTriangle(-56, 22, -33, 22, -51, 44);
     const words = this.add
-      .text(0, 0, "Hi, I'm Tumble!", { fontFamily: FONT, fontSize: 27, fontStyle: 'bold', color: '#3a1a2e' })
+      .text(0, 0, this.info.greeting, { fontFamily: FONT, fontSize: 27, fontStyle: 'bold', color: '#3a1a2e' })
       .setOrigin(0.5);
+    const w = words.width + 36;
+    bubble.fillStyle(0x3a1a2e).fillRoundedRect(-w / 2 - 4, -31, w + 8, 62, 22).fillTriangle(-62, 26, -26, 26, -54, 52);
+    bubble.fillStyle(0xfff6df).fillRoundedRect(-w / 2, -27, w, 54, 18).fillTriangle(-56, 22, -33, 22, -51, 44);
     this.greeting = this.add.container(0, 0, [bubble, words]).setDepth(DEPTH.effects);
     this.tweens.add({ targets: [...this.intro, this.greeting], alpha: 0, delay: 4000, duration: 600 });
   }
@@ -246,6 +300,10 @@ export class LevelScene extends Phaser.Scene {
   private showResults(): void {
     const { world } = this;
     const { rings, enemies } = world.level;
+    const next = LEVELS[this.index + 1];
+    if (next) unlock(this.index + 1);
+    this.notice?.destroy();
+    this.notice = null;
     for (const label of this.intro) label.setVisible(false);
     this.greeting.setVisible(false);
     const labels = [
@@ -253,10 +311,10 @@ export class LevelScene extends Phaser.Scene {
       this.label(
         VIEW_W / 2,
         210,
-        `Time  ${world.time.toFixed(1)} s\nRings  ${world.rings} / ${rings.length}\nKettlers  ${world.defeated} / ${enemies.length}`,
+        `Time  ${world.time.toFixed(1)} s\nRings  ${world.rings} / ${rings.length}\n${this.info.enemies}  ${world.defeated} / ${enemies.length}`,
         34,
       ).setOrigin(0.5).setLineSpacing(8),
-      this.label(VIEW_W / 2, 318, 'Press Enter to play again', 26).setOrigin(0.5),
+      this.label(VIEW_W / 2, 318, next ? `${next.name} unlocked!  Press Enter to play it` : 'You finished every level!  Press Enter', 26).setOrigin(0.5),
     ];
     for (const label of labels) label.setAlpha(0);
     this.tweens.add({ targets: labels, alpha: 1, duration: 400, delay: 300 });

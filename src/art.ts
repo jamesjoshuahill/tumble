@@ -1,9 +1,9 @@
 /**
  * All the art, drawn in code at start-up. Everything here is original to this
- * game: Tumble (a pangolin), the Kettler (a clockwork kettle) and Lantern Mesa.
+ * game: Tumble (a pangolin), the Kettlers (clockwork kettles) and the sand monsters.
  */
 import type * as Phaser from 'phaser';
-import type { Level } from './sim/level.ts';
+import type { Level, LevelInfo } from './sim/level.ts';
 import type { Loop, Track } from './sim/track.ts';
 import { VIEW_H } from './view.ts';
 
@@ -23,15 +23,56 @@ const C = {
   cream: '#ffe9c9',
   scarf: '#38d6a8',
   scarfDark: '#1fa583',
-  soil: '#4a2c6b',
-  soilDeep: '#2a1b45',
-  strata: '#5d3a80',
-  turf: '#2fc6a4',
-  turfLight: '#8af0c9',
-  turfDark: '#178a7c',
 };
 
-export function createArt(scene: Phaser.Scene, level: Level): void {
+interface Theme {
+  soil: string;
+  soilDeep: string;
+  strata: string;
+  stones: [string, string];
+  turf: string;
+  turfLight: string;
+  turfDark: string;
+  /** Red, green and blue of the shade on the far side of loops. */
+  shade: string;
+  /** Sky colours from top to bottom, with their positions. */
+  sky: [number, string][];
+  far: (c: Ctx, w: number, h: number) => void;
+  near: (c: Ctx, w: number, h: number) => void;
+}
+
+const THEMES: Record<LevelInfo['id'], Theme> = {
+  kettlers: {
+    soil: '#4a2c6b',
+    soilDeep: '#2a1b45',
+    strata: '#5d3a80',
+    stones: ['#7a4f9c', '#3b2459'],
+    turf: '#2fc6a4',
+    turfLight: '#8af0c9',
+    turfDark: '#178a7c',
+    shade: '42,27,69',
+    sky: [[0, '#6a5acd'], [0.45, '#d98bc0'], [0.75, '#ffc59b'], [1, '#ffe3b0']],
+    far: drawMesas,
+    near: drawLanternTrees,
+  },
+  dunes: {
+    soil: '#96452f',
+    soilDeep: '#4a1f2b',
+    strata: '#b45f38',
+    stones: ['#d08a4e', '#6d2f2b'],
+    turf: '#f0bd62',
+    turfLight: '#ffe5a0',
+    turfDark: '#cc8c3e',
+    shade: '74,31,43',
+    sky: [[0, '#17758c'], [0.45, '#6fbdb4'], [0.75, '#f3dfa6'], [1, '#ffcf8f']],
+    far: drawDunes,
+    near: drawBones,
+  },
+};
+
+type Make = (key: string, w: number, h: number, draw: (c: Ctx) => void) => void;
+
+function maker(scene: Phaser.Scene): { make: Make; sprite: (key: string, size: number, draw: (c: Ctx) => void) => void } {
   const make = (key: string, w: number, h: number, draw: (c: Ctx) => void) => {
     if (scene.textures.exists(key)) return;
     const texture = scene.textures.createCanvas(key, w, h);
@@ -46,6 +87,12 @@ export function createArt(scene: Phaser.Scene, level: Level): void {
       c.lineJoin = c.lineCap = 'round';
       draw(c);
     });
+  return { make, sprite };
+}
+
+/** Characters and objects used throughout the game. */
+export function createSprites(scene: Phaser.Scene): void {
+  const { sprite } = maker(scene);
 
   sprite('hero-idle', 96, (c) => drawHero(c, null));
   for (let i = 0; i < RUN_FRAMES; i++) {
@@ -54,6 +101,17 @@ export function createArt(scene: Phaser.Scene, level: Level): void {
   sprite('hero-ball', 96, drawBall);
   sprite('kettler0', 72, (c) => drawKettler(c, 0));
   sprite('kettler1', 72, (c) => drawKettler(c, 1));
+  sprite('monster0', 96, (c) => drawSandMonster(c, 0));
+  sprite('monster1', 96, (c) => drawSandMonster(c, 1));
+  sprite('mound', 96, drawMound);
+  sprite('sun', 200, (c) => {
+    c.fillStyle = 'rgba(255,244,200,0.45)';
+    disc(c, 0, 0, 92);
+    c.fillStyle = '#fff4c8';
+    disc(c, 0, 0, 66);
+  });
+  sprite('checkpoint-off', 120, (c) => drawCheckpoint(c, false));
+  sprite('checkpoint-on', 120, (c) => drawCheckpoint(c, true));
   sprite('ring', 44, drawRing);
   sprite('spark', 20, drawSpark);
   sprite('puff', 24, (c) => {
@@ -61,36 +119,65 @@ export function createArt(scene: Phaser.Scene, level: Level): void {
     disc(c, 0, 0, 10);
   });
 
-  make('sky', 16, VIEW_H, drawSky);
-  // Tiled layers wrap, so an opaque bottom row would show as a line at the top.
-  make('far', 1280, 420, (c) => {
-    drawMesas(c, 1280, 420);
-    c.clearRect(0, 418, 1280, 2);
-  });
-  make('near', 1600, 360, (c) => {
-    drawLanternTrees(c, 1600, 360);
-    c.clearRect(0, 358, 1600, 2);
-  });
   sprite('gate-back', 360, drawGateBack);
   sprite('gate-front', 360, drawGateFront);
+}
 
-  const height = level.bottom;
+/** A level's sky and scrolling background, as `<id>-sky`, `-far` and `-near`. */
+export function createBackdrop(scene: Phaser.Scene, id: LevelInfo['id']): void {
+  const { make } = maker(scene);
+  const theme = THEMES[id];
+  make(`${id}-sky`, 16, VIEW_H, (c) => drawSky(c, theme));
+  // Tiled layers wrap, so an opaque bottom row would show as a line at the top.
+  make(`${id}-far`, 1280, 420, (c) => {
+    theme.far(c, 1280, 420);
+    c.clearRect(0, 418, 1280, 2);
+  });
+  make(`${id}-near`, 1600, 360, (c) => {
+    theme.near(c, 1600, 360);
+    c.clearRect(0, 358, 1600, 2);
+  });
+}
+
+/**
+ * Draws a level's ground, as `<id>-ground<n>` and `<id>-loop<n>-in` or `-out`.
+ * Returns the y each ground texture starts at: the sky above isn't stored.
+ */
+export function createTerrain(scene: Phaser.Scene, id: LevelInfo['id'], level: Level): number[] {
+  const { make } = maker(scene);
+  const theme = THEMES[id];
+
+  // These are big, so only keep one level's at a time.
+  for (const key of scene.textures.getTextureKeys()) {
+    if (/-(ground|loop)\d/.test(key) && !key.startsWith(id)) scene.textures.remove(key);
+  }
+
+  const tops: number[] = [];
   for (let i = 0; i * CHUNK_W < level.width; i++) {
-    make(`ground${i}`, CHUNK_W, height, (c) => {
-      c.translate(-i * CHUNK_W, 0);
-      drawTerrain(c, level, i * CHUNK_W, height);
+    const left = i * CHUNK_W;
+    const heights = level.tracks
+      .filter((track) => track.kind !== 'wall')
+      .flatMap((track) => track.points.filter((p, n) =>
+        !track.loopAt(track.dist[n]) && p.x > left - 20 && p.x < left + CHUNK_W + 20))
+      .map((p) => p.y);
+    const top = Math.floor(Math.min(level.bottom - 100, ...heights)) - 20;
+    tops.push(top);
+    make(`${id}-ground${i}`, CHUNK_W, level.bottom - top, (c) => {
+      c.translate(-left, -top);
+      drawTerrain(c, theme, level, left, level.bottom);
     });
   }
   const loops = level.tracks.flatMap((track) => track.loops.map((loop) => ({ track, loop })));
   loops.forEach(({ track, loop }, i) => {
     const size = loopTextureSize(loop);
     for (const half of ['in', 'out'] as const) {
-      make(`loop${i}-${half}`, size, size, (c) => {
+      make(`${id}-loop${i}-${half}`, size, size, (c) => {
         c.translate(size / 2 - loop.cx - loop.shift / 2, size / 2 - loop.cy);
-        drawLoopHalf(c, track, loop, half);
+        drawLoopHalf(c, theme, track, loop, half);
       });
     }
   });
+  return tops;
 }
 
 function loopTextureSize(loop: Loop): number {
@@ -285,6 +372,120 @@ function drawKettler(c: Ctx, step: number): void {
   c.stroke();
 }
 
+/** A sand monster, facing left. The ground is at y = 27; it rises from below. */
+function drawSandMonster(c: Ctx, step: number): void {
+  const sand = c.createLinearGradient(0, -40, 0, 40);
+  sand.addColorStop(0, '#e9a552');
+  sand.addColorStop(1, '#a9582f');
+  const wave = step ? 5 : -3;
+  // Clawed arms, thrown up.
+  for (const side of [-1, 1]) {
+    shape(c, '#c87a3c', () => {
+      c.moveTo(side * 16, 6);
+      c.quadraticCurveTo(side * 34, 4, side * 32, -14 + side * wave);
+      for (const [dx, dy] of [[9, -7], [3, -1], [1, -11], [-3, -2], [-7, -8]]) {
+        c.lineTo(side * (33 + dx), -14 + side * wave + dy);
+      }
+      c.quadraticCurveTo(side * 23, -6, side * 14, -8);
+      c.closePath();
+    });
+  }
+  // A lumpy body with a ridge of spikes.
+  shape(c, sand, () => {
+    c.moveTo(-25, 44);
+    c.quadraticCurveTo(-30, -4, -17, -20);
+    c.lineTo(-14, -32);
+    c.lineTo(-6, -26);
+    c.lineTo(1, -38);
+    c.lineTo(7, -27);
+    c.lineTo(16, -32);
+    c.lineTo(18, -19);
+    c.quadraticCurveTo(30, -4, 25, 44);
+    c.closePath();
+  });
+  c.strokeStyle = 'rgba(110,47,43,0.5)';
+  c.lineWidth = 2;
+  for (const y of [20, 28]) {
+    c.beginPath();
+    c.moveTo(-22, y);
+    c.quadraticCurveTo(0, y + 7, 22, y);
+    c.stroke();
+  }
+  // Glowing eyes under a heavy brow.
+  for (const [x, r] of [[-11, 5.5], [6, 5.5]]) {
+    shape(c, '#7ff0e0', () => c.arc(x, -11, r, 0, Math.PI * 2), 2);
+    c.fillStyle = C.outline;
+    disc(c, x - 1.5, -10, 2);
+  }
+  c.strokeStyle = C.outline;
+  c.lineWidth = 3.5;
+  c.beginPath();
+  c.moveTo(-19, -19);
+  c.lineTo(-5, -14);
+  c.moveTo(14, -19);
+  c.lineTo(0, -14);
+  c.stroke();
+  // Mouth, with teeth top and bottom.
+  shape(c, '#4a1f2b', () => c.ellipse(-3, 7, 16, 9, 0, 0, Math.PI * 2));
+  c.fillStyle = '#fff0cf';
+  for (const x of [-13, -6, 1, 8]) {
+    c.beginPath();
+    c.moveTo(x - 3.5, x === -13 || x === 8 ? 2 : 0);
+    c.lineTo(x + 3, x === -13 || x === 8 ? 2 : 0);
+    c.lineTo(x, 7);
+    c.fill();
+  }
+  for (const x of [-9, -2, 5]) {
+    c.beginPath();
+    c.moveTo(x - 3, 14.5);
+    c.lineTo(x + 3, 14.5);
+    c.lineTo(x, 9);
+    c.fill();
+  }
+}
+
+/** The bulge a buried monster makes, sitting on y = 0. */
+function drawMound(c: Ctx): void {
+  shape(c, '#d9913f', () => {
+    c.moveTo(-34, 1);
+    c.quadraticCurveTo(-20, -2, -12, -11);
+    c.quadraticCurveTo(0, -20, 12, -11);
+    c.quadraticCurveTo(20, -2, 34, 1);
+    c.closePath();
+  });
+  c.strokeStyle = '#7a3a2b';
+  c.lineWidth = 2;
+  c.beginPath();
+  c.moveTo(-9, -5);
+  c.lineTo(-2, -9);
+  c.lineTo(2, -4);
+  c.lineTo(9, -7);
+  c.stroke();
+}
+
+/** A lantern on a post, standing on y = 50. It lights when reached. */
+function drawCheckpoint(c: Ctx, lit: boolean): void {
+  c.strokeStyle = C.outline;
+  c.lineWidth = 10;
+  const post = () => {
+    c.beginPath();
+    c.moveTo(-8, 50);
+    c.lineTo(-8, -40);
+    c.quadraticCurveTo(-6, -50, 12, -46);
+    c.stroke();
+  };
+  post();
+  c.strokeStyle = '#8c4a3a';
+  c.lineWidth = 5;
+  post();
+  if (lit) {
+    c.fillStyle = 'rgba(255,214,120,0.45)';
+    disc(c, 12, -26, 26);
+  }
+  shape(c, lit ? '#ffe08a' : '#77708c', () => c.ellipse(12, -27, 11, 14, 0, 0, Math.PI * 2), 3);
+  shape(c, '#d9485f', () => c.roundRect(4, -45, 16, 6, 2), 2);
+}
+
 function drawRing(c: Ctx): void {
   for (const [width, colour] of [[8, '#9a4d12'], [5, '#ffc53d'], [1.6, '#fff3b8']] as const) {
     c.strokeStyle = colour;
@@ -305,12 +506,9 @@ function drawSpark(c: Ctx): void {
   c.fill();
 }
 
-function drawSky(c: Ctx): void {
+function drawSky(c: Ctx, t: Theme): void {
   const g = c.createLinearGradient(0, 0, 0, VIEW_H);
-  g.addColorStop(0, '#6a5acd');
-  g.addColorStop(0.45, '#d98bc0');
-  g.addColorStop(0.75, '#ffc59b');
-  g.addColorStop(1, '#ffe3b0');
+  for (const [at, colour] of t.sky) g.addColorStop(at, colour);
   c.fillStyle = g;
   c.fillRect(0, 0, 16, VIEW_H);
 }
@@ -375,6 +573,66 @@ function drawLanternTrees(c: Ctx, w: number, h: number): void {
   c.fill();
 }
 
+/** Smooth dunes. Repeats sideways every `w` pixels. */
+function drawDunes(c: Ctx, w: number, h: number): void {
+  const ridge = (base: number, size: number, waves: number, shift: number, colour: string) => {
+    c.fillStyle = colour;
+    c.beginPath();
+    c.moveTo(0, h);
+    for (let x = 0; x <= w; x += 8) {
+      // Pointed crests, like wind-blown sand.
+      const u = (((x / w) * waves + shift) % 1 + 1) % 1;
+      const rise = u < 0.65 ? Math.sin((u / 0.65) * (Math.PI / 2)) ** 2 : (1 - (u - 0.65) / 0.35) ** 1.6;
+      c.lineTo(x, base - rise * size);
+    }
+    c.lineTo(w, h);
+    c.fill();
+  };
+  ridge(280, 130, 2, 0.2, '#e8b878');
+  ridge(330, 110, 3, 0.55, '#d99b62');
+}
+
+/** Giant ribs and cactuses in the sand. Repeats sideways every `w` pixels. */
+function drawBones(c: Ctx, w: number, h: number): void {
+  const wave = (x: number) =>
+    h - 100 + Math.sin((x / w) * Math.PI * 4) * 26 + Math.sin((x / w) * Math.PI * 6) * 12;
+  c.lineCap = 'round';
+  for (const [x, size] of [[300, 150], [1130, 190]]) {
+    for (let i = 0; i < 5; i++) {
+      const bx = x + i * size * 0.32;
+      const tall = size * (1 - Math.abs(i - 2) * 0.14);
+      c.strokeStyle = '#dcb98c';
+      c.lineWidth = 15 - i;
+      c.beginPath();
+      c.moveTo(bx, wave(bx) + 20);
+      c.bezierCurveTo(bx - 46, wave(bx) - tall * 0.5, bx - 10, wave(bx) - tall, bx + 46, wave(bx) - tall * 0.95);
+      c.stroke();
+    }
+  }
+  c.strokeStyle = '#8f6148';
+  for (const [x, size] of [[90, 110], [720, 150], [880, 90], [1530, 80]]) {
+    const y = wave(x);
+    c.lineWidth = size * 0.2;
+    c.beginPath();
+    c.moveTo(x, y + 20);
+    c.lineTo(x, y - size);
+    c.stroke();
+    c.lineWidth = size * 0.14;
+    for (const [side, at] of [[-1, 0.45], [1, 0.62]]) {
+      c.beginPath();
+      c.moveTo(x, y - size * at);
+      c.quadraticCurveTo(x + side * size * 0.34, y - size * at, x + side * size * 0.34, y - size * (at + 0.3));
+      c.stroke();
+    }
+  }
+  c.fillStyle = '#c17e4c';
+  c.beginPath();
+  c.moveTo(0, h);
+  for (let x = 0; x <= w; x += 8) c.lineTo(x, wave(x));
+  c.lineTo(w, h);
+  c.fill();
+}
+
 /** The track's surface, carrying straight on under any loops. */
 function surface(track: Track): { x: number; y: number }[] {
   const line: { x: number; y: number }[] = [];
@@ -387,7 +645,7 @@ function surface(track: Track): { x: number; y: number }[] {
   return line;
 }
 
-function drawTerrain(c: Ctx, level: Level, left: number, bottom: number): void {
+function drawTerrain(c: Ctx, t: Theme, level: Level, left: number, bottom: number): void {
   c.lineJoin = 'round';
   const right = left + CHUNK_W;
   for (const track of level.tracks) {
@@ -396,14 +654,14 @@ function drawTerrain(c: Ctx, level: Level, left: number, bottom: number): void {
     if (track.kind === 'platform') {
       const { minX, maxX } = track;
       const y = track.points[0].y;
-      shape(c, C.strata, () => {
+      shape(c, t.strata, () => {
         c.moveTo(minX, y + 4);
         c.lineTo(maxX, y + 4);
         c.quadraticCurveTo(maxX - 20, y + 30, (minX + maxX) / 2, y + 36);
         c.quadraticCurveTo(minX + 20, y + 30, minX, y + 4);
       }, 3);
-      shape(c, C.turf, () => c.roundRect(minX - 3, y, maxX - minX + 6, 12, 6), 3);
-      c.fillStyle = C.turfLight;
+      shape(c, t.turf, () => c.roundRect(minX - 3, y, maxX - minX + 6, 12, 6), 3);
+      c.fillStyle = t.turfLight;
       c.fillRect(minX + 4, y + 2, maxX - minX - 8, 3);
       continue;
     }
@@ -424,13 +682,13 @@ function drawTerrain(c: Ctx, level: Level, left: number, bottom: number): void {
       c.clip();
 
       const soil = c.createLinearGradient(0, 500, 0, bottom);
-      soil.addColorStop(0, C.soil);
-      soil.addColorStop(1, C.soilDeep);
+      soil.addColorStop(0, t.soil);
+      soil.addColorStop(1, t.soilDeep);
       c.fillStyle = soil;
       c.fillRect(left, 0, CHUNK_W, bottom);
 
       // Bands of rock that follow the surface, with a few buried stones.
-      c.strokeStyle = C.strata;
+      c.strokeStyle = t.strata;
       for (const [dy, width] of [[70, 16], [130, 9], [210, 22], [320, 12]]) {
         trace(dy);
         c.lineWidth = width;
@@ -440,23 +698,23 @@ function drawTerrain(c: Ctx, level: Level, left: number, bottom: number): void {
         const k = Math.abs(Math.sin(x * 12.9898) * 43758.5453) % 1;
         const near = line.find((p) => p.x >= x);
         if (!near) continue;
-        c.fillStyle = k > 0.5 ? '#7a4f9c' : '#3b2459';
+        c.fillStyle = t.stones[k > 0.5 ? 0 : 1];
         c.beginPath();
         c.ellipse(x + k * 60, near.y + 45 + k * 230, 7 + k * 9, 5 + k * 5, k, 0, Math.PI * 2);
         c.fill();
       }
 
       // Turf, thick at the top with a scalloped lower edge.
-      c.fillStyle = C.turfDark;
+      c.fillStyle = t.turfDark;
       line.forEach((p, i) => {
         if (i % 3 === 0 && p.x > left - 30 && p.x < right + 30) disc(c, p.x, p.y + 16, 14);
       });
       trace(0);
-      c.strokeStyle = C.turf;
+      c.strokeStyle = t.turf;
       c.lineWidth = 36;
       c.stroke();
       trace(0);
-      c.strokeStyle = C.turfLight;
+      c.strokeStyle = t.turfLight;
       c.lineWidth = 10;
       c.stroke();
       c.restore();
@@ -468,7 +726,7 @@ function drawTerrain(c: Ctx, level: Level, left: number, bottom: number): void {
  * Half of a loop, drawn as ground that curls up and over: 'in' is the climb on
  * the right, 'out' the way down on the left, which is further away.
  */
-function drawLoopHalf(c: Ctx, track: Track, loop: Loop, half: 'in' | 'out'): void {
+function drawLoopHalf(c: Ctx, t: Theme, track: Track, loop: Loop, half: 'in' | 'out'): void {
   // The far half starts early, so the near one covers the join at the top.
   const [from, to] = half === 'in' ? [loop.start, loop.mid] : [loop.mid - 12, loop.end];
   const steps = 80;
@@ -500,19 +758,19 @@ function drawLoopHalf(c: Ctx, track: Track, loop: Loop, half: 'in' | 'out'): voi
   trace(LOOP_BAND, true);
   c.closePath();
   c.clip();
-  line(LOOP_BAND / 2, LOOP_BAND + 4, C.soil);
-  c.fillStyle = C.turfDark;
+  line(LOOP_BAND / 2, LOOP_BAND + 4, t.soil);
+  c.fillStyle = t.turfDark;
   for (let s = from; s <= to; s += 24) {
     const at = track.sample(s);
     disc(c, at.x - at.nx * 9, at.y - at.ny * 9, 10);
   }
-  line(0, 24, C.turf);
-  line(0, 10, C.turfLight);
+  line(0, 24, t.turf);
+  line(0, 10, t.turfLight);
   if (half === 'out') {
     const shade = c.createLinearGradient(0, loop.cy - loop.r, 0, ground);
-    shade.addColorStop(0, 'rgba(42,27,69,0)');
-    shade.addColorStop(0.6, 'rgba(42,27,69,0.45)');
-    shade.addColorStop(1, 'rgba(42,27,69,0.45)');
+    shade.addColorStop(0, `rgba(${t.shade},0)`);
+    shade.addColorStop(0.6, `rgba(${t.shade},0.45)`);
+    shade.addColorStop(1, `rgba(${t.shade},0.45)`);
     c.fillStyle = shade;
     c.fillRect(loop.cx - reach, ground - reach, reach * 2, reach);
   }
