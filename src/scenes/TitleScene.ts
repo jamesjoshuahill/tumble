@@ -2,6 +2,7 @@ import * as Phaser from 'phaser';
 import { SPRITE_SCALE, createBackdrop, createSprites } from '../art.ts';
 import { isUnlocked } from '../progress.ts';
 import { LEVELS } from '../sim/level.ts';
+import { soundFor, type Sound } from '../sound.ts';
 import { FONT, VIEW_H, VIEW_W } from '../view.ts';
 
 const CARD = { w: 440, h: 190, y: 560, gap: 40 };
@@ -12,6 +13,8 @@ export class TitleScene extends Phaser.Scene {
   private selected = 0;
   private outlines: Phaser.GameObjects.Graphics[] = [];
   private hint!: Phaser.GameObjects.Text;
+  private audio!: Sound;
+  private soundHint!: Phaser.GameObjects.Text;
 
   constructor() {
     super('title');
@@ -38,14 +41,24 @@ export class TitleScene extends Phaser.Scene {
     this.outlines = LEVELS.map((_, i) => this.card(i, left + i * (CARD.w + CARD.gap)));
     this.hint = this.text(VIEW_W / 2, 688, '', 24);
     this.select(this.selected);
+    this.audio = soundFor(this);
+    this.audio.music('title');
+    this.soundHint = this.text(VIEW_W - 24, 30, '', 20).setOrigin(1, 0.5);
 
     this.input.keyboard?.on('keydown', (event: KeyboardEvent) => {
       if (event.repeat) return;
       if (event.code === 'ArrowLeft' || event.code === 'KeyA') this.select(this.selected - 1);
       if (event.code === 'ArrowRight' || event.code === 'KeyD') this.select(this.selected + 1);
+      if (event.code === 'KeyM') this.audio.toggleMute();
       if (event.code === 'Enter' || event.code === 'Space') this.play();
     });
     this.cameras.main.fadeIn(250, 42, 27, 69);
+  }
+
+  update(): void {
+    this.soundHint.setText(this.audio.waiting
+      ? 'Press any key for sound'
+      : `M to turn sound ${this.audio.muted ? 'on' : 'off'}`);
   }
 
   private card(index: number, x: number): Phaser.GameObjects.Graphics {

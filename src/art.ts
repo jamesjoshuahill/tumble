@@ -119,6 +119,44 @@ export function createSprites(scene: Phaser.Scene): void {
     disc(c, 0, 0, 10);
   });
 
+  // What a smashed sand monster flies apart into.
+  sprite('sand-cloud', 64, (c) => {
+    const g = c.createRadialGradient(0, 0, 4, 0, 0, 30);
+    g.addColorStop(0, 'rgba(255,222,150,0.95)');
+    g.addColorStop(0.6, 'rgba(226,157,82,0.7)');
+    g.addColorStop(1, 'rgba(200,122,60,0)');
+    c.fillStyle = g;
+    disc(c, 0, 0, 30);
+  });
+  sprite('sand-chunk', 32, (c) => shape(c, '#d9913f', () => {
+    c.moveTo(-11, -4);
+    c.lineTo(-3, -11);
+    c.lineTo(9, -7);
+    c.lineTo(11, 5);
+    c.lineTo(1, 11);
+    c.lineTo(-9, 7);
+    c.closePath();
+  }));
+  sprite('monster-tooth', 24, (c) => shape(c, '#fff0cf', () => {
+    c.moveTo(-6, -7);
+    c.lineTo(6, -7);
+    c.lineTo(0, 9);
+    c.closePath();
+  }, 2));
+  sprite('monster-eye', 24, (c) => {
+    shape(c, '#7ff0e0', () => c.arc(0, 0, 8, 0, Math.PI * 2), 2);
+    c.fillStyle = C.outline;
+    disc(c, -1.5, 1, 3);
+  });
+  sprite('flash', 128, (c) => {
+    const g = c.createRadialGradient(0, 0, 0, 0, 0, 62);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.45, 'rgba(255,233,150,0.9)');
+    g.addColorStop(1, 'rgba(255,160,70,0)');
+    c.fillStyle = g;
+    disc(c, 0, 0, 62);
+  });
+
   sprite('gate-back', 360, drawGateBack);
   sprite('gate-front', 360, drawGateFront);
 }

@@ -80,6 +80,8 @@ in front.
 - **Kettlers** walk back and forth.
 - **Sand monsters** creep along buried, then burst out. Buried, they can't hurt or
   be hit. The mound always shows where they are, so a hit never feels unfair.
+- **Asked for:** smashed sand monsters explode more than Kettlers do: a flash, sand
+  clouds, and chunks, teeth and eyes that fly up and fall.
 - Any jump defeats an enemy, whichever side you hit it from. So does landing on
   one from above without jumping.
 
@@ -94,6 +96,29 @@ files. A level's colours and backdrop are its entry in `THEMES`.
 - Sand monsters sit behind the ground image, which hides the buried part.
 - Backdrop layers repeat sideways, so one-off things like the sun go in as separate
   images. The bottom rows are left clear, or WebGL shows a line at the top.
+
+## Sound
+
+**Asked for:**
+
+- A mini explosion for smashing an enemy, a ting for a ring and a boing for a jump.
+- Chill, fun music on the title screen, and more exciting music in the levels.
+- Kettlers squeal like a boiling kettle when you are near. Sand monsters growl
+  and roar.
+
+Like the art, all sound is original and made in code; there are no sound files.
+
+- `src/music.ts` holds the tunes as written-out notes, and renders each to a
+  repeating buffer at start-up. `src/sound.ts` has the effects and enemy voices.
+- How loud an enemy is comes from `World.hear`, so it can be tested. Enemies fall
+  silent at the finish. A sand monster roars on the `emerge` event.
+- There is one squeal and one growl, following the loudest enemy of each kind. One
+  for each enemy would be a din.
+- Phaser owns the audio output, and handles muting and pausing when the window
+  loses focus. Browsers allow no sound before the first key or click, so the title
+  screen says to press one.
+- Small speakers can't play much below 150 Hz, so sounds that matter need
+  something higher in them.
 
 ## Adding a level
 
@@ -128,6 +153,7 @@ levels changes what existing players have unlocked.
   asked for so far were about how things look.
 - Check it with WebGL, which players get. Phaser falls back to Canvas in some
   headless browsers, and that hid a WebGL-only drawing fault.
+- Listen to it too. The tests only check that the tunes are written out properly.
 - In dev, `window.game` is the Phaser game, for driving it from a script.
 
 `node_modules` holds programs for one operating system. If the folder is shared
@@ -135,4 +161,4 @@ between a Mac and a Linux container, run `npm ci` after switching.
 
 ## Not done yet
 
-There is no sound, and no touch or gamepad control.
+There is no touch or gamepad control. Muting isn't remembered between visits.

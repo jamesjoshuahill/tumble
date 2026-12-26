@@ -1,4 +1,4 @@
-import { LEVELS, groundY, type Level } from './level.ts';
+import { LEVELS, groundY, type Enemy, type Level } from './level.ts';
 import type { Sample, Track } from './track.ts';
 
 /** The simulation always advances by this much, whatever the frame rate. */
@@ -37,6 +37,8 @@ const ENEMY_SPEED = 60;
 const MONSTER = { hide: 1.6, rise: 0.3, stay: 1.3, sink: 0.4 };
 /** Sand monsters can hurt, and be hit, once they are this far out. */
 const MONSTER_ACTIVE = 0.6;
+/** How far away an enemy can be heard. */
+const EARSHOT = 480;
 const LEFT_EDGE = 30;
 
 export interface Input {
@@ -49,10 +51,20 @@ export type GameEvent =
   | { type: 'jump' }
   | { type: 'ring'; index: number }
   | { type: 'enemy'; index: number }
+  /** A sand monster starts to burst out. */
+  | { type: 'emerge'; index: number }
   | { type: 'hurt'; lost: number }
   | { type: 'checkpoint'; index: number }
   | { type: 'respawn' }
   | { type: 'finish' };
+
+/** How a sound reaches the player. */
+export interface Heard {
+  /** From 0 (out of earshot) to 1. */
+  volume: number;
+  /** From -1 (left) to 1 (right). */
+  pan: number;
+}
 
 export interface Player {
   x: number;
@@ -126,6 +138,20 @@ export class World {
     this.touchEnemies();
     this.checkProgress();
     return this.events;
+  }
+
+  /** How loudly the player hears an enemy, or the loudest one of a kind. */
+  hear(from: Enemy | Enemy['kind']): Heard {
+    if (typeof from === 'string') {
+      return this.level.enemies
+        .filter((e) => e.kind === from)
+        .map((e) => this.hear(e))
+        .reduce((a, b) => (b.volume > a.volume ? b : a), { volume: 0, pan: 0 });
+    }
+    if (!from.alive || this.finished) return { volume: 0, pan: 0 };
+    const dx = from.x - this.player.x;
+    const away = Math.hypot(dx, from.y - this.player.y) / EARSHOT;
+    return { volume: Math.max(0, 1 - away) ** 2, pan: clamp(dx / EARSHOT, -1, 1) * 0.7 };
   }
 
   private placeAt(x: number): void {
@@ -296,20 +322,22 @@ export class World {
   }
 
   private stepEnemies(): void {
-    for (const e of this.level.enemies) {
-      if (!e.alive) continue;
+    this.level.enemies.forEach((e, index) => {
+      if (!e.alive) return;
       if (e.kind === 'sandMonster') {
         e.clock = (e.clock + DT) % (MONSTER.hide + MONSTER.rise + MONSTER.stay + MONSTER.sink);
+        const buried = e.up === 0;
         const out = e.clock - MONSTER.hide;
         const sinking = out - MONSTER.rise - MONSTER.stay;
         e.up = clamp(sinking > 0 ? 1 - sinking / MONSTER.sink : out / MONSTER.rise, 0, 1);
         e.y = e.ground + e.radius * (1 - 2 * e.up);
-        if (e.up > 0) continue; // It only moves about while buried.
+        if (buried && e.up > 0) this.events.push({ type: 'emerge', index });
+        if (e.up > 0) return; // It only moves about while buried.
       }
       e.x += e.dir * ENEMY_SPEED * DT;
       if (e.x <= e.minX) e.dir = 1;
       else if (e.x >= e.maxX) e.dir = -1;
-    }
+    });
   }
 
   private touchRings(): void {

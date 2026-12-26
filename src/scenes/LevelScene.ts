@@ -3,6 +3,7 @@ import { CHUNK_W, RUN_FRAMES, SPRITE_SCALE, createBackdrop, createSprites, creat
 import { isUnlocked, unlock } from '../progress.ts';
 import { LEVELS, groundY, type LevelInfo } from '../sim/level.ts';
 import { DT, World, type GameEvent, type Input } from '../sim/world.ts';
+import { soundFor, type Sound } from '../sound.ts';
 import { FONT, VIEW_H, VIEW_W } from '../view.ts';
 
 const DEPTH = { buried: 5, ground: 10, items: 20, hero: 30, front: 40, effects: 45, hud: 100 };
@@ -24,6 +25,7 @@ export class LevelScene extends Phaser.Scene {
   private far!: Phaser.GameObjects.TileSprite;
   private near!: Phaser.GameObjects.TileSprite;
   private hud!: Phaser.GameObjects.Text;
+  private audio!: Sound;
   private spareTime = 0;
   private intro: Phaser.GameObjects.Text[] = [];
   private greeting!: Phaser.GameObjects.Container;
@@ -86,9 +88,18 @@ export class LevelScene extends Phaser.Scene {
     this.hud = this.label(28, 20, '', 28).setAlign('left').setLineSpacing(4);
     this.showIntro();
 
+    this.audio = soundFor(this);
+    this.audio.music('level');
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.hushEnemies());
+
     const keyboard = this.input.keyboard;
     if (!keyboard) throw new Error('This game needs a keyboard');
     this.keys = keyboard.addKeys('LEFT,RIGHT,UP,A,D,W,SPACE,R,ENTER,ESC') as Keys;
+    keyboard.on('keydown-M', (event: KeyboardEvent) => {
+      if (event.repeat) return;
+      this.audio.toggleMute();
+      this.say(this.audio.muted ? 'Sound off' : 'Sound on');
+    });
     // Otherwise a key held while switching windows would stay down.
     const release = () => keyboard.resetKeys();
     this.game.events.on(Phaser.Core.Events.BLUR, release);
@@ -133,6 +144,8 @@ export class LevelScene extends Phaser.Scene {
       for (const event of world.step(input)) this.react(event);
       this.spareTime -= DT;
     }
+    this.audio.voice('kettler', world.hear('kettler'));
+    this.audio.voice('sandMonster', world.hear('sandMonster'));
     this.draw(dt, this.spareTime / DT);
   }
 
@@ -211,20 +224,32 @@ export class LevelScene extends Phaser.Scene {
     switch (event.type) {
       case 'ring': {
         const ring = this.world.level.rings[event.index];
+        this.audio.play('ring');
         this.burst('spark', ring.x, ring.y, 5, 30);
         break;
       }
       case 'enemy': {
         const e = this.world.level.enemies[event.index];
-        this.burst('puff', e.x, e.y, 9, 70);
-        this.burst('spark', e.x, e.y, 6, 90);
+        if (e.kind === 'sandMonster') {
+          this.audio.play('smashSandMonster');
+          this.explode(e.x, e.y);
+        } else {
+          this.audio.play('smashKettler');
+          this.burst('puff', e.x, e.y, 9, 70);
+          this.burst('spark', e.x, e.y, 6, 90);
+        }
         break;
       }
+      case 'emerge':
+        this.audio.play('roar', this.world.hear(this.world.level.enemies[event.index]));
+        break;
       case 'hurt':
+        this.audio.play('hurt');
         this.burst('ring', p.x, p.y, Math.min(event.lost, 16), 150);
         this.cameras.main.shake(160, 0.006);
         break;
       case 'checkpoint': {
+        this.audio.play('checkpoint');
         const lantern = this.lanterns[event.index - 1];
         lantern.setTexture('checkpoint-on');
         this.burst('spark', lantern.x + 12, lantern.y - 26, 8, 60);
@@ -232,6 +257,7 @@ export class LevelScene extends Phaser.Scene {
         break;
       }
       case 'respawn':
+        this.audio.play('respawn');
         this.say(this.world.checkpoint > 0 ? 'Back to the checkpoint!' : 'Back to the start!');
         this.last = { x: p.x, y: p.y };
         this.lookAhead = 0;
@@ -239,11 +265,45 @@ export class LevelScene extends Phaser.Scene {
         this.cameras.main.fadeIn(350, 42, 27, 69);
         break;
       case 'finish':
+        this.audio.music(null);
+        this.audio.play('finish');
         this.showResults();
         break;
       case 'jump':
+        this.audio.play('jump');
         break;
     }
+  }
+
+  private hushEnemies(): void {
+    for (const kind of ['kettler', 'sandMonster'] as const) this.audio.voice(kind, { volume: 0, pan: 0 });
+  }
+
+  /** Blows a sand monster to bits. */
+  private explode(x: number, y: number): void {
+    const flash = this.add.image(x, y, 'flash').setScale(SPRITE_SCALE * 0.6).setDepth(DEPTH.effects + 1);
+    this.tweens.add({
+      targets: flash, scale: SPRITE_SCALE * 3.4, alpha: 0, duration: 260, ease: 'Cubic.easeOut',
+      onComplete: () => flash.destroy(),
+    });
+    const throwOut = (texture: string, n: number, config: Phaser.Types.GameObjects.Particles.ParticleEmitterConfig) => {
+      const bits = this.add.particles(x, y, texture, { emitting: false, ...config }).setDepth(DEPTH.effects);
+      bits.explode(n);
+      this.time.delayedCall(2000, () => bits.destroy());
+    };
+    throwOut('sand-cloud', 18, {
+      speed: { min: 40, max: 260 }, lifespan: { min: 500, max: 1000 },
+      scale: { start: SPRITE_SCALE, end: SPRITE_SCALE * 3 }, alpha: { start: 0.9, end: 0 },
+    });
+    // Solid bits fly up and fall back down.
+    const solid = {
+      angle: { min: 200, max: 340 }, speed: { min: 260, max: 780 }, gravityY: 1300,
+      lifespan: { min: 900, max: 1500 }, rotate: { start: 0, end: 720 }, alpha: { start: 1, end: 0, ease: 'Expo.easeIn' },
+    };
+    throwOut('sand-chunk', 26, { ...solid, scale: { min: SPRITE_SCALE * 0.4, max: SPRITE_SCALE * 1.5 } });
+    throwOut('monster-tooth', 7, { ...solid, scale: SPRITE_SCALE });
+    throwOut('monster-eye', 2, { ...solid, scale: SPRITE_SCALE * 1.3 });
+    this.cameras.main.shake(260, 0.006);
   }
 
   /** Throws `n` images outwards and fades them. */
@@ -283,7 +343,7 @@ export class LevelScene extends Phaser.Scene {
   private showIntro(): void {
     this.intro = [
       this.label(VIEW_W / 2, 190, this.info.name, 76).setOrigin(0.5),
-      this.label(VIEW_W / 2, 262, 'Arrow keys or A / D to run,  Space to jump,  R to restart,  Esc for levels', 26).setOrigin(0.5),
+      this.label(VIEW_W / 2, 262, 'Arrow keys or A / D to run,  Space to jump,  R to restart,  M to mute,  Esc for levels', 26).setOrigin(0.5),
     ];
     // Tumble says hello, in a speech bubble that follows along.
     const bubble = this.add.graphics();

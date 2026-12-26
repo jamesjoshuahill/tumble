@@ -11,7 +11,7 @@ loops, collect rings, bounce on the enemies and reach the lantern gate:
    burst out. Finish level 1 to unlock it.
 
 The characters and art are original, and are drawn in code at start-up, so there
-are no image files.
+are no image files. The music and sound effects are made in code too.
 
 ## Run it
 
@@ -45,6 +45,7 @@ npm run preview
 | Left / Right or A / D | Run                                  |
 | Space, Up or W        | Jump (hold for a higher jump)        |
 | R                     | Restart the level                    |
+| M                     | Sound on or off                      |
 | Esc                   | Back to the title and level choice   |
 | Enter                 | Play the chosen level, or carry on   |
 
@@ -74,6 +75,9 @@ The reasons behind the design, and how to add a level, are in
 | `src/sim/track.ts`         | Ground shapes: slopes, ramps, loops and pits         |
 | `src/scenes/LevelScene.ts` | Input, camera, animation and on-screen text          |
 | `src/scenes/TitleScene.ts` | Title screen and level choice                        |
+| `src/sound.ts`             | Sound effects, enemy noises and playing the music    |
+| `src/music.ts`             | The tunes, as notes                                  |
+| `src/synth.ts`             | Tones and noise that all the sound is made from      |
 | `src/progress.ts`          | Remembers unlocked levels                            |
 | `src/art.ts`               | Draws all the art; each level's colours in `THEMES`  |
 | `tests/world.test.ts`      | Plays the simulation without a browser               |

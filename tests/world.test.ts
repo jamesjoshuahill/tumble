@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { SONGS, pitchOf, readBar } from '../src/music.ts';
 import { LEVELS } from '../src/sim/level.ts';
 import { DT, TUNING, World, type GameEvent, type Input } from '../src/sim/world.ts';
 
@@ -189,6 +190,47 @@ test('sand monsters are harmless buried, and hurt once out', () => {
   assert.ok(!buried.some((ev) => ev.type === 'hurt'));
   const out = wait(w, IDLE, 0.4);
   assert.ok(out.some((ev) => ev.type === 'hurt'));
+});
+
+test('a sand monster announces each time it bursts out', () => {
+  const w = new World(LEVELS[1].create());
+  const count = wait(w, IDLE, 7.2).filter((ev) => ev.type === 'emerge' && ev.index === 0).length;
+  assert.equal(count, 2);
+});
+
+test('enemies are heard only when near, alive and before the finish', () => {
+  const w = new World();
+  const e = w.level.enemies[0];
+  w.level.enemies.length = 1;
+  const at = (x: number) => {
+    w.player.x = x;
+    w.player.y = e.y;
+    return w.hear('kettler');
+  };
+  assert.equal(at(e.x - 600).volume, 0);
+  const far = at(e.x - 300);
+  const near = at(e.x - 60);
+  assert.ok(far.volume > 0 && near.volume > far.volume && near.volume <= 1);
+  assert.ok(far.pan > 0 && at(e.x + 300).pan < 0, 'comes from the side it is on');
+  assert.equal(w.hear('sandMonster').volume, 0);
+  w.finished = true;
+  assert.equal(w.hear(e).volume, 0);
+  w.finished = false;
+  e.alive = false;
+  assert.equal(w.hear(e).volume, 0);
+});
+
+test('every song has a full bar of tune for each chord', () => {
+  assert.equal(Math.round(pitchOf('A4')), 440);
+  assert.equal(Math.round(pitchOf('C4')), 262);
+  for (const [name, song] of Object.entries(SONGS)) {
+    assert.equal(song.tune.length, song.chords.length, name);
+    for (const chord of song.chords) assert.equal(chord.split(' ').map(pitchOf).length, 4, chord);
+    for (const bar of song.tune) {
+      assert.equal(bar.split(' ').length, 8, bar);
+      readBar(bar);
+    }
+  }
 });
 
 test('every pit can be crossed slowly, using the platforms', () => {
