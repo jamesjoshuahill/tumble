@@ -3,8 +3,8 @@
 The first playable level of a momentum platform game for the browser, made with
 [Phaser](https://phaser.io), TypeScript and [Vite](https://vite.dev).
 
-You are Tumble, a pangolin in a scarf. Run through Lantern Mesa, get round the
-loop, collect rings, bounce on the clockwork Kettlers and reach the lantern
+You are Tumble, a pangolin in a scarf. Run through Lantern Mesa, get round
+four loops, collect rings, bounce on the clockwork Kettlers and reach the lantern
 gate. The characters and art are original, and are drawn in code at start-up, so
 there are no image files.
 
@@ -45,12 +45,12 @@ npm run preview
 ## How it plays
 
 - You build up speed gradually. Going downhill makes you faster, uphill slower.
-- You need a run-up for the loop. Too slow and you slide back down.
+- You need a run-up for the loops. Too slow and you slide back down.
 - Jumping curls you into a ball, which defeats Kettlers.
 - Running into a Kettler loses all your rings. With no rings, it sends you back
   to the last checkpoint, as does falling into the pit.
-- Checkpoints aren't marked. They are the start, just after the loop, and just
-  after the pit. Going back to one resets your rings and brings back every ring
+- Checkpoints aren't marked. They are the start, just after the first loop, and
+  just after the pit. Going back to one resets your rings and brings back every ring
   and Kettler.
 
 ## Code

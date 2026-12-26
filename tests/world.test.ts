@@ -81,17 +81,20 @@ test('slopes speed you up downhill and slow you down uphill', () => {
   assert.ok(w.player.speed > 400 - TUNING.friction * 0.4, `downhill ${w.player.speed}`);
 });
 
-test('a running player goes right round the loop, in both directions', () => {
-  for (const dir of [1, -1] as const) {
+test('a running player goes right round every loop, in both directions', () => {
+  const count = new World().level.tracks.flatMap((t) => t.loops).length;
+  assert.equal(count, 4);
+  for (let n = 0; n < count * 2; n++) {
+    const dir = n % 2 ? -1 : 1;
     const w = new World();
-    const loop = loopOf(w);
+    const loop = w.level.tracks.flatMap((t) => t.loops)[n >> 1];
     place(w, loop.cx - dir * 350, dir * 540);
     let upsideDown = false;
     run(w, (w) => {
       if (w.player.track && Math.abs(w.player.angle) > 3) upsideDown = true;
       return { move: dir, jump: false };
     }, (w) => (w.player.x - loop.cx) * dir > 250, 4);
-    assert.ok(upsideDown, `went over the top, direction ${dir}`);
+    assert.ok(upsideDown, `went over the top of loop ${n >> 1}, direction ${dir}`);
     assert.ok(w.player.track, 'still on the ground');
   }
 });

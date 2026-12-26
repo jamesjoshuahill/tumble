@@ -71,7 +71,8 @@ export function createArt(scene: Phaser.Scene, level: Level): void {
     drawLanternTrees(c, 1600, 360);
     c.clearRect(0, 358, 1600, 2);
   });
-  sprite('gate', 320, drawGate);
+  sprite('gate-back', 360, drawGateBack);
+  sprite('gate-front', 360, drawGateFront);
 
   const height = level.bottom;
   for (let i = 0; i * CHUNK_W < level.width; i++) {
@@ -477,28 +478,36 @@ function drawLoopHalf(c: Ctx, r: number, half: 'in' | 'out'): void {
   band(r + 2, 4, C.turfLight);
 }
 
-/** The finish: a tall lantern arch, with its feet at y = 150. */
-function drawGate(c: Ctx): void {
-  for (const x of [-70, 70]) {
-    shape(c, '#8c4a3a', () => c.roundRect(x - 9, -80, 18, 230, 5), 4);
-    shape(c, '#ffc53d', () => c.roundRect(x - 13, 126, 26, 24, 4), 4);
-  }
-  shape(c, '#d9485f', () => {
-    c.moveTo(-112, -78);
-    c.quadraticCurveTo(0, -112, 112, -78);
-    c.lineTo(98, -102);
-    c.quadraticCurveTo(0, -134, -98, -102);
-    c.closePath();
-  }, 4);
-  for (const x of [-38, 0, 38]) {
+/**
+ * The finish: a tall lantern arch across the path, seen at an angle, so the
+ * player runs between its posts. Ground level is at y = 150. This part goes
+ * behind the player: the far post and the lanterns.
+ */
+function drawGateBack(c: Ctx): void {
+  shape(c, '#6e3a35', () => c.roundRect(37, -96, 14, 242, 4), 4);
+  shape(c, '#d99a2b', () => c.roundRect(33, 128, 22, 20, 4), 4);
+  for (const [x, y] of [[-20, -44], [6, -50], [30, -56]]) {
     c.fillStyle = 'rgba(255,214,120,0.35)';
-    disc(c, x, -58, 26);
+    disc(c, x, y, 24);
     c.strokeStyle = C.outline;
     c.lineWidth = 2;
     c.beginPath();
-    c.moveTo(x, -92);
-    c.lineTo(x, -72);
+    c.moveTo(x, y - 36);
+    c.lineTo(x, y - 12);
     c.stroke();
-    shape(c, '#ffdf8f', () => c.ellipse(x, -58, 11, 14, 0, 0, Math.PI * 2), 3);
+    shape(c, '#ffdf8f', () => c.ellipse(x, y, 9, 13, 0, 0, Math.PI * 2), 3);
   }
+}
+
+/** The near post and the roof, which go in front of the player. */
+function drawGateFront(c: Ctx): void {
+  shape(c, '#8c4a3a', () => c.roundRect(-54, -76, 20, 244, 5), 4);
+  shape(c, '#ffc53d', () => c.roundRect(-59, 144, 30, 28, 4), 4);
+  shape(c, '#d9485f', () => {
+    c.moveTo(-88, -58);
+    c.quadraticCurveTo(0, -108, 74, -92);
+    c.lineTo(66, -116);
+    c.quadraticCurveTo(-8, -140, -76, -92);
+    c.closePath();
+  }, 4);
 }

@@ -47,10 +47,9 @@ export class LevelScene extends Phaser.Scene {
       this.add.image(loop.cx, loop.cy, `loop${i}-in`).setDepth(DEPTH.ground + 1);
       this.add.image(loop.cx, loop.cy, `loop${i}-out`).setDepth(DEPTH.front);
     });
-    this.add
-      .image(level.finishX, groundY(level.tracks, level.finishX)! - 150, 'gate')
-      .setScale(SPRITE_SCALE)
-      .setDepth(DEPTH.items);
+    const gateY = groundY(level.tracks, level.finishX)! - 150;
+    this.add.image(level.finishX, gateY, 'gate-back').setScale(SPRITE_SCALE).setDepth(DEPTH.items);
+    this.add.image(level.finishX, gateY, 'gate-front').setScale(SPRITE_SCALE).setDepth(DEPTH.front);
 
     this.ringSprites = level.rings.map((r) =>
       this.add.image(r.x, r.y, 'ring').setScale(SPRITE_SCALE).setDepth(DEPTH.items));
@@ -139,7 +138,7 @@ export class LevelScene extends Phaser.Scene {
 
     const m = Math.floor(world.time / 60);
     const s = (world.time % 60).toFixed(1).padStart(4, '0');
-    this.hud.setText(`Rings  ${world.rings}\nTime  ${m}:${s}`);
+    this.hud.setText(`Rings  ${world.rings}\nKettlers  ${world.defeated} / ${world.level.enemies.length}\nTime  ${m}:${s}`);
   }
 
   private moveCamera(x: number, y: number, dt: number): void {

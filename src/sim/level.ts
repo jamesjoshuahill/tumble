@@ -64,6 +64,7 @@ export function createLevel(): Level {
   b.loop(170).flat(620);
   const rollers = b.x;
   b.slope(300, -90).slope(300, 90).slope(300, -90).slope(300, 90);
+  b.flat(340).loop(150).flat(320);
   const camp = b.x;
   b.flat(700).slope(420, -150).flat(180).slope(560, 200).flat(160).ramp(320, 110);
   const pit = b.x;
@@ -74,7 +75,7 @@ export function createLevel(): Level {
   const steps = b.x;
   b.slope(420, -140).flat(420).slope(420, -140).flat(480);
   const summit = b.x;
-  b.slope(1000, 370).flat(500);
+  b.slope(1000, 370).flat(420).loop(210).flat(520).loop(170).flat(620);
   const finishX = b.x;
   b.flat(1500);
   const width = finishX + 1100;
@@ -110,14 +111,15 @@ export function createLevel(): Level {
   arc(meadow + 390, 800, 5, 260, 70);
   row(climb + 480, 4);
   row(drop + 200, 8, 36, 64);
-  for (let i = 0; i < 12; i++) {
-    const loop = tracks.flatMap((t) => t.loops)[0];
-    const a = (Math.PI * 2 * (i + 1.5)) / 14;
-    rings.push({
-      x: loop.cx + (loop.r - 36) * Math.sin(a),
-      y: loop.cy + (loop.r - 36) * Math.cos(a),
-      taken: false,
-    });
+  for (const loop of tracks.flatMap((t) => t.loops)) {
+    for (let i = 0; i < 12; i++) {
+      const a = (Math.PI * 2 * (i + 1.5)) / 14;
+      rings.push({
+        x: loop.cx + (loop.r - 36) * Math.sin(a),
+        y: loop.cy + (loop.r - 36) * Math.cos(a),
+        taken: false,
+      });
+    }
   }
   row(loopX + 260, 4);
   row(rollers + 200, 5);
