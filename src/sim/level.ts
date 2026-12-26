@@ -75,7 +75,7 @@ export interface Level {
   bottom: number;
   /** Height of the lava at the bottom of the pits, if there is any. */
   lava?: number;
-  /** The roof of a cave, from left to right. Only for show: nothing bumps into it. */
+  /** The roof of a cave, from left to right, `CEILING_STEP` apart. Solid to the player. */
   ceiling?: { x: number; y: number }[];
 }
 
@@ -96,13 +96,17 @@ export function groundY(tracks: Track[], x: number): number | undefined {
 }
 
 export const CEILING_STEP = 32;
+/** How much higher the roof is over pits, to leave room for leaps off the ramps. */
+const PIT_HEADROOM = 110;
 
 /** A bumpy cave roof that keeps a comfortable distance above the ground. */
 function makeCeiling(tracks: Track[], width: number): { x: number; y: number }[] {
   const ground: number[] = [];
+  let last = 0;
   for (let x = 0; x <= width + CEILING_STEP; x += CEILING_STEP) {
-    // Carry straight on over pits.
-    ground.push(groundY(tracks, x) ?? ground[ground.length - 1]);
+    const y = groundY(tracks, x);
+    if (y !== undefined) last = y;
+    ground.push(y ?? last - PIT_HEADROOM);
   }
   const window = (values: number[], i: number, reach: number) => values.slice(Math.max(0, i - reach), i + reach + 1);
   const highest = ground.map((_, i) => Math.min(...window(ground, i, 10)));

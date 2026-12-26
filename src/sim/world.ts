@@ -1,4 +1,4 @@
-import { LEVELS, groundY, type Enemy, type FireBar, type Level, type Spike } from './level.ts';
+import { CEILING_STEP, LEVELS, groundY, type Enemy, type FireBar, type Level, type Spike } from './level.ts';
 import type { Sample, Track } from './track.ts';
 
 /** The simulation always advances by this much, whatever the frame rate. */
@@ -285,7 +285,29 @@ export class World {
       p.x = LEFT_EDGE;
       p.vx = Math.max(0, p.vx);
     }
+    this.bumpRoof();
     this.collide();
+  }
+
+  /** Keeps the player below a cave's roof, sliding along it. */
+  private bumpRoof(): void {
+    const { ceiling } = this.level;
+    if (!ceiling) return;
+    const p = this.player;
+    const i = clamp(Math.floor(p.x / CEILING_STEP), 0, ceiling.length - 2);
+    const a = ceiling[i];
+    const b = ceiling[i + 1];
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    // The normal points down, out of the rock.
+    const nx = -(b.y - a.y) / len;
+    const ny = (b.x - a.x) / len;
+    const depth = TUNING.radius - ((p.x - a.x) * nx + (p.y - a.y) * ny);
+    if (depth <= 0) return;
+    p.x += nx * depth;
+    p.y += ny * depth;
+    const into = Math.min(0, p.vx * nx + p.vy * ny);
+    p.vx -= into * nx;
+    p.vy -= into * ny;
   }
 
   /**

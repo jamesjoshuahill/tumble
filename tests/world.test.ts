@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SONGS, pitchOf, readBar } from '../src/music.ts';
-import { LEVELS } from '../src/sim/level.ts';
+import { CEILING_STEP, LEVELS } from '../src/sim/level.ts';
 import { DT, TUNING, World, type GameEvent, type Input } from '../src/sim/world.ts';
 
 const RIGHT: Input = { move: 1, jump: false };
@@ -316,6 +316,39 @@ test('stalactites shake, fall on you, and come back with the checkpoint', () => 
   w.player.y = w.level.lava! + 1;
   assert.ok(w.step(IDLE).some((ev) => ev.type === 'respawn'), 'lava is deadly');
   assert.ok(state() === 'still' && spike.y === spike.homeY);
+});
+
+test('the cave roof is solid, but clear of fast leaps over the pits', () => {
+  const w = new World(LEVELS[2].create());
+  const { level, player: p } = w;
+  level.enemies.length = level.spikes.length = level.fireBars.length = 0;
+  const roof = level.ceiling!;
+  const headroom = () => {
+    const i = Math.floor(p.x / CEILING_STEP);
+    const along = p.x / CEILING_STEP - i;
+    return p.y - (roof[i].y + (roof[i + 1].y - roof[i].y) * along) - TUNING.radius;
+  };
+  for (let x = 200; x < level.finishX - 500; x += 170) {
+    p.track = null;
+    p.x = x;
+    p.y = roof[Math.round(x / CEILING_STEP)].y + 80;
+    p.vx = 500;
+    p.vy = -1000;
+    for (let t = 0; t < 0.4; t += DT) {
+      w.step(RIGHT);
+      assert.ok(headroom() > -1, `through the roof at ${p.x}`);
+    }
+  }
+  const edges = level.tracks.filter((t) => t.kind === 'wall').map((t) => t.minX);
+  for (let i = 0; i < edges.length; i += 2) {
+    place(w, edges[i] - 60, 850);
+    let least = Infinity;
+    run(w, () => ({ move: 1, jump: true }), () => {
+      least = Math.min(least, headroom());
+      return p.x > edges[i] + 700;
+    }, 2);
+    assert.ok(least > 0, `bumped over the pit at ${edges[i]}`);
+  }
 });
 
 test('nothing dangerous is by a checkpoint, and lava is below all ground', () => {

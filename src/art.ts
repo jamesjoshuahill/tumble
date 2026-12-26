@@ -617,8 +617,18 @@ function plates(c: Ctx, at: [number, number][], r: number): void {
   }
 }
 
-/** Curled up: rings of plates with a flash of scarf, so the spin shows. */
+/**
+ * Curled up: rings of plates with a flash of scarf, so the spin shows. The snout
+ * and tail poke out past the 22 px he collides with, so he isn't a plain circle.
+ */
 function drawBall(c: Ctx): void {
+  // Tail: plates that taper away behind, following the curl.
+  for (let i = 5; i >= 0; i--) {
+    const a = 2.75 + i * 0.2;
+    const r = 19 + i * 2.6;
+    shape(c, i % 2 ? C.scale : C.scaleDark, () =>
+      c.ellipse(Math.cos(a) * r, Math.sin(a) * r, 8 - i * 0.8, 8.5 - i * 1.1, a, 0, Math.PI * 2), 2);
+  }
   shape(c, C.scale, () => c.arc(0, 0, 22, 0, Math.PI * 2), 3);
   for (let i = 0; i < 9; i++) {
     const a = (i / 9) * Math.PI * 2;
@@ -634,6 +644,35 @@ function drawBall(c: Ctx): void {
   c.beginPath();
   c.arc(0, 0, 15.5, -0.5, 0.9);
   c.stroke();
+
+  // Head, tucked in with the snout sticking out ahead.
+  c.save();
+  c.rotate(-0.75);
+  c.translate(17, 0);
+  c.rotate(0.6);
+  shape(c, C.cream, () => {
+    c.moveTo(-5, -8);
+    c.quadraticCurveTo(6, -10, 9, -3);
+    c.quadraticCurveTo(17, -2, 18, 2);
+    c.quadraticCurveTo(17, 6, 8, 6);
+    c.quadraticCurveTo(0, 9, -6, 6);
+    c.closePath();
+  }, 2.2);
+  shape(c, C.scale, () => {
+    c.moveTo(7, -6);
+    c.quadraticCurveTo(0, -15, -9, -9);
+    c.quadraticCurveTo(-14, 0, -7, 8);
+    c.quadraticCurveTo(-2, 2, -1, -3);
+    c.closePath();
+  }, 2.2);
+  c.fillStyle = C.outline;
+  disc(c, 17, 1.6, 2.2);
+  c.beginPath();
+  c.ellipse(4, -1.5, 2.2, 3.2, 0, 0, Math.PI * 2);
+  c.fill();
+  c.fillStyle = '#fff';
+  disc(c, 4.7, -2.7, 1);
+  c.restore();
 }
 
 /** The Kettler, facing left with feet at y = 22. */

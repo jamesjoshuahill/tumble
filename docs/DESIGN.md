@@ -109,8 +109,9 @@ in front.
 - A stalactite shakes and cracks for 0.4 s before it falls. Its `reach` sets how
   close you must be: about 300 px catches a slow player, about 550 a fast one. The
   ones that fall are lighter, with glowing cracks. The small dark ones are scenery.
-- The cave roof is only drawn. Nothing bumps into it, as high jumps can go up past
-  it.
+- **Asked for:** Tumble can't go up past the cave roof. It is solid, and he slides
+  along it. It arches higher over the pits (`PIT_HEADROOM`), so that fast leaps off
+  the ramps aren't cut short.
 - Lava in the pits works like any other pit. Pit edges are kept low in the level so
   that the lava is in view as you cross.
 - Going back to a checkpoint puts stalactites back and clears lava from the air.
@@ -120,6 +121,8 @@ in front.
 All art is drawn on canvases in `src/art.ts` at start-up; there are no image
 files. A level's colours and backdrop are its entry in `THEMES`.
 
+- **Asked for:** Tumble's head and tail show a bit when he spins, so that he isn't a
+  perfect circle. This is only drawn: he still collides as one.
 - Characters are drawn at double size and shown at half, to stay smooth.
 - Ground is pre-drawn in 1024 px wide textures. Filling such long shapes on every
   frame would be slow. The textures are large, so only one level's are kept.
