@@ -88,12 +88,13 @@ test('a running player goes right round every loop, in both directions', () => {
     const dir = n % 2 ? -1 : 1;
     const w = new World();
     const loop = w.level.tracks.flatMap((t) => t.loops)[n >> 1];
-    place(w, loop.cx - dir * 350, dir * 540);
+    const [entry, exit] = dir > 0 ? [loop.cx, loop.cx + loop.shift] : [loop.cx + loop.shift, loop.cx];
+    place(w, entry - dir * 350, dir * 540);
     let upsideDown = false;
     run(w, (w) => {
       if (w.player.track && Math.abs(w.player.angle) > 3) upsideDown = true;
       return { move: dir, jump: false };
-    }, (w) => (w.player.x - loop.cx) * dir > 250, 4);
+    }, (w) => (w.player.x - exit) * dir > loop.r + 20, 4);
     assert.ok(upsideDown, `went over the top of loop ${n >> 1}, direction ${dir}`);
     assert.ok(w.player.track, 'still on the ground');
   }
@@ -104,7 +105,7 @@ test('a slow player does not get round the loop, and jumping does not skip it', 
   const loop = loopOf(slow);
   place(slow, loop.cx - 100, 250);
   wait(slow, IDLE, 4);
-  assert.ok(slow.player.x < loop.cx + loop.r);
+  assert.ok(slow.player.x < loop.cx + loop.shift + loop.r);
 
   const jumper = new World();
   place(jumper, loop.cx - 330, 300);
@@ -112,7 +113,7 @@ test('a slow player does not get round the loop, and jumping does not skip it', 
   for (let t = 0; t < 3; t += DT) {
     jumper.step({ move: 1, jump: t > 0.2 && t < 0.6 });
     if (jumper.player.track && Math.abs(jumper.player.angle) > 3) over = true;
-    if (jumper.player.x > loop.cx + loop.r + 30) assert.ok(over, 'passed without looping');
+    if (jumper.player.x > loop.cx + loop.shift + loop.r) assert.ok(over, 'passed without looping');
   }
 });
 

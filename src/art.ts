@@ -13,7 +13,7 @@ export const RUN_FRAMES = 8;
 export const CHUNK_W = 1024;
 /** Characters are drawn at double size and shown at half, to stay smooth. */
 export const SPRITE_SCALE = 0.5;
-const LOOP_BAND = 26;
+const LOOP_BAND = 30;
 
 const C = {
   outline: '#3a1a2e',
@@ -81,19 +81,20 @@ export function createArt(scene: Phaser.Scene, level: Level): void {
       drawTerrain(c, level, i * CHUNK_W, height);
     });
   }
-  level.tracks.flatMap((t) => t.loops).forEach((loop, i) => {
+  const loops = level.tracks.flatMap((track) => track.loops.map((loop) => ({ track, loop })));
+  loops.forEach(({ track, loop }, i) => {
     const size = loopTextureSize(loop);
     for (const half of ['in', 'out'] as const) {
       make(`loop${i}-${half}`, size, size, (c) => {
-        c.translate(size / 2, size / 2);
-        drawLoopHalf(c, loop.r, half);
+        c.translate(size / 2 - loop.cx - loop.shift / 2, size / 2 - loop.cy);
+        drawLoopHalf(c, track, loop, half);
       });
     }
   });
 }
 
 function loopTextureSize(loop: Loop): number {
-  return Math.ceil((loop.r + LOOP_BAND + 6) * 2);
+  return Math.ceil((loop.r + LOOP_BAND + 6) * 2 + loop.shift);
 }
 
 function disc(c: Ctx, x: number, y: number, r: number): void {
@@ -374,14 +375,16 @@ function drawLanternTrees(c: Ctx, w: number, h: number): void {
   c.fill();
 }
 
-/** The track's surface as polylines, split where loops are cut out. */
-function surfaces(track: Track): { x: number; y: number }[][] {
-  const runs: { x: number; y: number }[][] = [[]];
+/** The track's surface, carrying straight on under any loops. */
+function surface(track: Track): { x: number; y: number }[] {
+  const line: { x: number; y: number }[] = [];
   track.points.forEach((p, i) => {
-    const loop = track.loopAt(track.dist[i]);
-    if (!loop) runs[runs.length - 1].push(p);
+    if (track.loopAt(track.dist[i])) return;
+    const last = line[line.length - 1];
+    if (last) for (let x = last.x + 8; x < p.x - 8; x += 8) line.push({ x, y: p.y });
+    line.push(p);
   });
-  return runs;
+  return line;
 }
 
 function drawTerrain(c: Ctx, level: Level, left: number, bottom: number): void {
@@ -405,7 +408,8 @@ function drawTerrain(c: Ctx, level: Level, left: number, bottom: number): void {
       continue;
     }
 
-    for (const line of surfaces(track)) {
+    {
+      const line = surface(track);
       const trace = (dy: number) => {
         c.beginPath();
         for (const p of line) c.lineTo(p.x, p.y + dy);
@@ -460,30 +464,69 @@ function drawTerrain(c: Ctx, level: Level, left: number, bottom: number): void {
   }
 }
 
-/** Half of a loop: 'in' is the right side, 'out' the left. */
-function drawLoopHalf(c: Ctx, r: number, half: 'in' | 'out'): void {
-  const [from, to] = half === 'in' ? [-Math.PI / 2, Math.PI / 2] : [Math.PI / 2, (Math.PI * 3) / 2];
-  const band = (radius: number, width: number, colour: string) => {
+/**
+ * Half of a loop, drawn as ground that curls up and over: 'in' is the climb on
+ * the right, 'out' the way down on the left, which is further away.
+ */
+function drawLoopHalf(c: Ctx, track: Track, loop: Loop, half: 'in' | 'out'): void {
+  // The far half starts early, so the near one covers the join at the top.
+  const [from, to] = half === 'in' ? [loop.start, loop.mid] : [loop.mid - 12, loop.end];
+  const steps = 80;
+  // The surface, moved `depth` into the ground.
+  const trace = (depth: number, reverse = false) => {
+    for (let i = 0; i <= steps; i++) {
+      const at = track.sample(from + ((to - from) * (reverse ? steps - i : i)) / steps);
+      c.lineTo(at.x - at.nx * depth, at.y - at.ny * depth);
+    }
+  };
+  const line = (depth: number, width: number, colour: string) => {
+    c.beginPath();
+    trace(depth);
     c.strokeStyle = colour;
     c.lineWidth = width;
-    c.beginPath();
-    c.arc(0, 0, radius, from, to);
     c.stroke();
   };
-  band(r + LOOP_BAND / 2, LOOP_BAND, half === 'in' ? C.soil : C.strata);
-  c.setLineDash([10, 22]);
-  band(r + 18, 6, half === 'in' ? C.strata : '#7a4f9c');
-  c.setLineDash([]);
-  band(r + 5, 10, C.turf);
-  band(r + 2, 4, C.turfLight);
+
+  // Rise out of the ground: nothing shows below its surface.
+  const ground = loop.cy + loop.r;
+  const reach = loop.r * 2 + loop.shift + LOOP_BAND * 2;
+  c.beginPath();
+  c.rect(loop.cx - reach, ground - reach, reach * 2, reach + 1);
+  c.clip();
+
+  c.save();
+  c.beginPath();
+  trace(0);
+  trace(LOOP_BAND, true);
+  c.closePath();
+  c.clip();
+  line(LOOP_BAND / 2, LOOP_BAND + 4, C.soil);
+  c.fillStyle = C.turfDark;
+  for (let s = from; s <= to; s += 24) {
+    const at = track.sample(s);
+    disc(c, at.x - at.nx * 9, at.y - at.ny * 9, 10);
+  }
+  line(0, 24, C.turf);
+  line(0, 10, C.turfLight);
+  if (half === 'out') {
+    const shade = c.createLinearGradient(0, loop.cy - loop.r, 0, ground);
+    shade.addColorStop(0, 'rgba(42,27,69,0)');
+    shade.addColorStop(0.6, 'rgba(42,27,69,0.45)');
+    shade.addColorStop(1, 'rgba(42,27,69,0.45)');
+    c.fillStyle = shade;
+    c.fillRect(loop.cx - reach, ground - reach, reach * 2, reach);
+  }
+  c.restore();
+  line(LOOP_BAND, 3, C.outline);
 }
 
 /**
  * The finish: a tall lantern arch across the path, seen at an angle, so the
  * player runs between its posts. Ground level is at y = 150. This part goes
- * behind the player: the far post and the lanterns.
+ * behind the player: the far post, on the left, and the lanterns.
  */
 function drawGateBack(c: Ctx): void {
+  c.scale(-1, 1);
   shape(c, '#6e3a35', () => c.roundRect(37, -96, 14, 242, 4), 4);
   shape(c, '#d99a2b', () => c.roundRect(33, 128, 22, 20, 4), 4);
   for (const [x, y] of [[-20, -44], [6, -50], [30, -56]]) {
@@ -499,8 +542,9 @@ function drawGateBack(c: Ctx): void {
   }
 }
 
-/** The near post and the roof, which go in front of the player. */
+/** The near post, on the right, and the roof, which go in front of the player. */
 function drawGateFront(c: Ctx): void {
+  c.scale(-1, 1);
   shape(c, '#8c4a3a', () => c.roundRect(-54, -76, 20, 244, 5), 4);
   shape(c, '#ffc53d', () => c.roundRect(-59, 144, 30, 28, 4), 4);
   shape(c, '#d9485f', () => {

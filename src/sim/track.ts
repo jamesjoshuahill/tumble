@@ -10,9 +10,11 @@
 export type TrackKind = 'ground' | 'platform' | 'wall';
 
 export interface Loop {
+  /** Where the way in starts to climb. The way out lands `shift` further on. */
   cx: number;
   cy: number;
   r: number;
+  shift: number;
   /** Distances along the track where the loop starts, tops out and ends. */
   start: number;
   mid: number;
@@ -109,7 +111,7 @@ export class TrackBuilder {
   x: number;
   y: number;
   private points: Point[];
-  private loops: { cx: number; cy: number; r: number; from: number; to: number }[] = [];
+  private loops: { cx: number; cy: number; r: number; shift: number; from: number; to: number }[] = [];
 
   constructor(x: number, y: number) {
     this.x = x;
@@ -142,16 +144,22 @@ export class TrackBuilder {
     return this.curve(dx, -height, (u) => u * u);
   }
 
+  /**
+   * A loop that drifts forwards a little as it goes round, so the way out
+   * lands just past the way in. More drift makes it taller and narrower.
+   */
   loop(r: number): this {
+    const shift = r * 0.3;
     const cx = this.x;
     const cy = this.y - r;
     const n = Math.ceil((Math.PI * r) / STEP) * 2;
     const from = this.points.length - 1;
     for (let i = 1; i <= n; i++) {
       const a = (Math.PI * 2 * i) / n;
-      this.points.push({ x: cx + r * Math.sin(a), y: cy + r * Math.cos(a) });
+      this.points.push({ x: cx + r * Math.sin(a) + (shift * i) / n, y: cy + r * Math.cos(a) });
     }
-    this.loops.push({ cx, cy, r, from, to: this.points.length - 1 });
+    this.x += shift;
+    this.loops.push({ cx, cy, r, shift, from, to: this.points.length - 1 });
     return this;
   }
 
@@ -171,10 +179,10 @@ export class TrackBuilder {
 
   finish(): Track[] {
     const track = new Track('ground', this.points);
-    for (const { cx, cy, r, from, to } of this.loops) {
+    for (const { cx, cy, r, shift, from, to } of this.loops) {
       const start = track.dist[from];
       const end = track.dist[to];
-      track.loops.push({ cx, cy, r, start, mid: (start + end) / 2, end, passed: false });
+      track.loops.push({ cx, cy, r, shift, start, mid: (start + end) / 2, end, passed: false });
     }
     this.loops = [];
     this.tracks.push(track);

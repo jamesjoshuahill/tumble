@@ -21,6 +21,7 @@ export class LevelScene extends Phaser.Scene {
   private hud!: Phaser.GameObjects.Text;
   private spareTime = 0;
   private intro: Phaser.GameObjects.Text[] = [];
+  private greeting!: Phaser.GameObjects.Container;
   private lookAhead = 0;
   private runPhase = 0;
   private last = { x: 0, y: 0 };
@@ -43,9 +44,10 @@ export class LevelScene extends Phaser.Scene {
       this.add.image(i * CHUNK_W, 0, `ground${i}`).setOrigin(0).setDepth(DEPTH.ground);
     }
     level.tracks.flatMap((t) => t.loops).forEach((loop, i) => {
-      // You go in behind the left side and come out in front of the right.
-      this.add.image(loop.cx, loop.cy, `loop${i}-in`).setDepth(DEPTH.ground + 1);
-      this.add.image(loop.cx, loop.cy, `loop${i}-out`).setDepth(DEPTH.front);
+      // You go in, in front of the left side, and come out behind the right.
+      const x = loop.cx + loop.shift / 2;
+      this.add.image(x, loop.cy, `loop${i}-out`).setDepth(DEPTH.ground + 1);
+      this.add.image(x, loop.cy, `loop${i}-in`).setDepth(DEPTH.front);
     });
     const gateY = groundY(level.tracks, level.finishX)! - 150;
     this.add.image(level.finishX, gateY, 'gate-back').setScale(SPRITE_SCALE).setDepth(DEPTH.items);
@@ -110,6 +112,7 @@ export class LevelScene extends Phaser.Scene {
     const y = Phaser.Math.Linear(this.last.y, p.y, blend);
 
     hero.setPosition(x, y).setFlipX(p.facing < 0);
+    this.greeting.setPosition(x + 60, y - 92);
     hero.setAlpha(p.invulnerable > 0 && Math.floor(p.invulnerable * 12) % 2 ? 0.35 : 1);
     if (p.ball) {
       hero.setTexture('hero-ball');
@@ -229,13 +232,22 @@ export class LevelScene extends Phaser.Scene {
       this.label(VIEW_W / 2, 190, 'Lantern Mesa', 76).setOrigin(0.5),
       this.label(VIEW_W / 2, 262, 'Arrow keys or A / D to run,  Space to jump,  R to restart', 26).setOrigin(0.5),
     ];
-    this.tweens.add({ targets: this.intro, alpha: 0, delay: 4000, duration: 600 });
+    // Tumble says hello, in a speech bubble that follows along.
+    const bubble = this.add.graphics();
+    bubble.fillStyle(0x3a1a2e).fillRoundedRect(-123, -31, 246, 62, 22).fillTriangle(-62, 26, -26, 26, -54, 52);
+    bubble.fillStyle(0xfff6df).fillRoundedRect(-119, -27, 238, 54, 18).fillTriangle(-56, 22, -33, 22, -51, 44);
+    const words = this.add
+      .text(0, 0, "Hi, I'm Tumble!", { fontFamily: FONT, fontSize: 27, fontStyle: 'bold', color: '#3a1a2e' })
+      .setOrigin(0.5);
+    this.greeting = this.add.container(0, 0, [bubble, words]).setDepth(DEPTH.effects);
+    this.tweens.add({ targets: [...this.intro, this.greeting], alpha: 0, delay: 4000, duration: 600 });
   }
 
   private showResults(): void {
     const { world } = this;
     const { rings, enemies } = world.level;
     for (const label of this.intro) label.setVisible(false);
+    this.greeting.setVisible(false);
     const labels = [
       this.label(VIEW_W / 2, 90, 'Level clear!', 76).setOrigin(0.5),
       this.label(

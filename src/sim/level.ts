@@ -60,8 +60,9 @@ export function createLevel(): Level {
   b.slope(450, -150).flat(300);
   const drop = b.x;
   b.slope(760, 280).flat(420);
-  const loopX = b.x;
-  b.loop(170).flat(620);
+  b.loop(170);
+  const loopEnd = b.x;
+  b.flat(620);
   const rollers = b.x;
   b.slope(300, -90).slope(300, 90).slope(300, -90).slope(300, 90);
   b.flat(340).loop(150).flat(320);
@@ -111,17 +112,15 @@ export function createLevel(): Level {
   arc(meadow + 390, 800, 5, 260, 70);
   row(climb + 480, 4);
   row(drop + 200, 8, 36, 64);
-  for (const loop of tracks.flatMap((t) => t.loops)) {
-    for (let i = 0; i < 12; i++) {
-      const a = (Math.PI * 2 * (i + 1.5)) / 14;
-      rings.push({
-        x: loop.cx + (loop.r - 36) * Math.sin(a),
-        y: loop.cy + (loop.r - 36) * Math.cos(a),
-        taken: false,
-      });
+  for (const track of tracks) {
+    for (const { start, end } of track.loops) {
+      for (let i = 0; i < 12; i++) {
+        const at = track.sample(start + ((end - start) * (i + 1.5)) / 14);
+        rings.push({ x: at.x + at.nx * 36, y: at.y + at.ny * 36, taken: false });
+      }
     }
   }
-  row(loopX + 260, 4);
+  row(loopEnd + 230, 4);
   row(rollers + 200, 5);
   row(rollers + 800, 5);
   row(camp + 760, 6);
@@ -145,7 +144,7 @@ export function createLevel(): Level {
   };
   enemy(meadow + 390, 110);
   enemy(climb + 620, 70);
-  enemy(loopX + 480, 90);
+  enemy(loopEnd + 400, 90);
   enemy(camp + 380, 130);
   enemy(landing + 560, 130);
   enemy(steps + 640, 110);
@@ -155,7 +154,7 @@ export function createLevel(): Level {
     tracks,
     rings,
     enemies,
-    checkpoints: [160, loopX + 260, landing + 80],
+    checkpoints: [160, loopEnd + 230, landing + 80],
     finishX,
     width,
     bottom,

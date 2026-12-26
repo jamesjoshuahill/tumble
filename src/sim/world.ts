@@ -283,7 +283,7 @@ export class World {
       for (const loop of track.loops) {
         if (p.track === track) loop.passed = p.s >= loop.mid;
         else if (p.x < loop.cx - loop.r - TUNING.radius) loop.passed = false;
-        else if (p.x > loop.cx + loop.r + TUNING.radius) loop.passed = true;
+        else if (p.x > loop.cx + loop.shift + loop.r + TUNING.radius) loop.passed = true;
       }
     }
   }
