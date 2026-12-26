@@ -64,6 +64,9 @@ npm run preview
 
 ## Code
 
+The reasons behind the design, and how to add a level, are in
+[docs/DESIGN.md](docs/DESIGN.md).
+
 | File                       | What it does                                         |
 | -------------------------- | ---------------------------------------------------- |
 | `src/sim/world.ts`         | Movement, collisions and rules; feel is in `TUNING`  |
