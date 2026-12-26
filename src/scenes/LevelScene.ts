@@ -1,14 +1,32 @@
 import * as Phaser from 'phaser';
-import { CHUNK_W, RUN_FRAMES, SPRITE_SCALE, createBackdrop, createSprites, createTerrain } from '../art.ts';
+import {
+  CHUNK_W, LAVA_FALLS, RUN_FRAMES, SPRITE_SCALE, caveRoof, createBackdrop, createCeiling, createSprites, createTerrain,
+  lavaFallHeight,
+} from '../art.ts';
 import { isUnlocked, unlock } from '../progress.ts';
-import { LEVELS, groundY, type LevelInfo } from '../sim/level.ts';
-import { DT, World, type GameEvent, type Input } from '../sim/world.ts';
+import { LEVELS, groundY, type Enemy, type LevelInfo } from '../sim/level.ts';
+import { DT, World, fireOf, swelling, type GameEvent, type Input } from '../sim/world.ts';
 import { soundFor, type Sound } from '../sound.ts';
 import { FONT, VIEW_H, VIEW_W } from '../view.ts';
 
-const DEPTH = { buried: 5, ground: 10, items: 20, hero: 30, front: 40, effects: 45, hud: 100 };
+const DEPTH = { lava: 3, hanging: 4, buried: 5, ground: 10, items: 20, hero: 30, front: 40, effects: 45, hud: 100 };
+
+const SPRITES = {
+  kettler: { body: 'kettler', mound: 'mound' },
+  sandMonster: { body: 'monster', mound: 'mound' },
+  lavaCrab: { body: 'crab', mound: 'mound' },
+};
+
+type Emitter = Phaser.GameObjects.Particles.ParticleEmitter;
+type EmitterConfig = Phaser.Types.GameObjects.Particles.ParticleEmitterConfig;
 
 type Keys = Record<'LEFT' | 'RIGHT' | 'UP' | 'A' | 'D' | 'W' | 'SPACE' | 'R' | 'ENTER' | 'ESC', Phaser.Input.Keyboard.Key>;
+
+/** Bits that fly up and fall back down. */
+const SOLID: EmitterConfig = {
+  angle: { min: 200, max: 340 }, speed: { min: 260, max: 780 }, gravityY: 1300,
+  lifespan: { min: 900, max: 1500 }, rotate: { start: 0, end: 720 }, alpha: { start: 1, end: 0, ease: 'Expo.easeIn' },
+};
 
 /** Draws the simulation and feeds it input. No game rules live here. */
 export class LevelScene extends Phaser.Scene {
@@ -22,6 +40,15 @@ export class LevelScene extends Phaser.Scene {
   private mounds: Phaser.GameObjects.Image[] = [];
   private lanterns: Phaser.GameObjects.Image[] = [];
   private notice: Phaser.GameObjects.Text | null = null;
+  private spikeSprites: Phaser.GameObjects.Image[] = [];
+  private fireBars: { beam: Phaser.GameObjects.Image; flames: Phaser.GameObjects.Image[] }[] = [];
+  private blobSprites: Phaser.GameObjects.Image[] = [];
+  private falls: { sprite: Phaser.GameObjects.TileSprite; x: number; y: number }[] = [];
+  private lakes: Phaser.GameObjects.TileSprite[] = [];
+  private steam!: Emitter;
+  private embers!: Emitter;
+  /** Seconds until each Kettler's next puff. */
+  private puffs: number[] = [];
   private far!: Phaser.GameObjects.TileSprite;
   private near!: Phaser.GameObjects.TileSprite;
   private hud!: Phaser.GameObjects.Text;
@@ -53,9 +80,11 @@ export class LevelScene extends Phaser.Scene {
     createBackdrop(this, id);
     const tops = createTerrain(this, id, level);
 
-    this.add.image(0, 0, `${id}-sky`).setOrigin(0).setDisplaySize(VIEW_W, VIEW_H).setScrollFactor(0);
+    // A little bigger than the view, so shaking the camera doesn't show its edge.
+    this.add.image(-20, -20, `${id}-sky`).setOrigin(0).setDisplaySize(VIEW_W + 40, VIEW_H + 40).setScrollFactor(0);
     if (id === 'dunes') this.add.image(980, 250, 'sun').setScale(SPRITE_SCALE).setScrollFactor(0);
     this.far = this.add.tileSprite(0, VIEW_H - 420, VIEW_W, 420, `${id}-far`).setOrigin(0).setScrollFactor(0);
+    this.addLavaFalls();
     this.near = this.add.tileSprite(0, VIEW_H - 360, VIEW_W, 360, `${id}-near`).setOrigin(0).setScrollFactor(0);
 
     tops.forEach((top, i) => {
@@ -67,6 +96,7 @@ export class LevelScene extends Phaser.Scene {
       this.add.image(x, loop.cy, `${id}-loop${i}-out`).setDepth(DEPTH.ground + 1);
       this.add.image(x, loop.cy, `${id}-loop${i}-in`).setDepth(DEPTH.front);
     });
+    this.addCave();
     const gateY = groundY(level.tracks, level.finishX)! - 150;
     this.add.image(level.finishX, gateY, 'gate-back').setScale(SPRITE_SCALE).setDepth(DEPTH.items);
     this.add.image(level.finishX, gateY, 'gate-front').setScale(SPRITE_SCALE).setDepth(DEPTH.front);
@@ -78,10 +108,19 @@ export class LevelScene extends Phaser.Scene {
       this.add.image(r.x, r.y, 'ring').setScale(SPRITE_SCALE).setDepth(DEPTH.items));
     this.enemySprites = level.enemies.map((e) =>
       // Sand monsters go behind the ground, so that it hides the buried part.
-      this.add.image(e.x, e.y, 'kettler0').setScale(SPRITE_SCALE)
+      this.add.image(e.x, e.y, `${SPRITES[e.kind].body}0`).setScale(SPRITE_SCALE)
         .setDepth(e.kind === 'sandMonster' ? DEPTH.buried : DEPTH.items));
     this.mounds = level.enemies.map((e) =>
-      this.add.image(e.x, e.ground, 'mound').setScale(SPRITE_SCALE).setDepth(DEPTH.items).setVisible(false));
+      this.add.image(e.x, e.ground, SPRITES[e.kind].mound).setScale(SPRITE_SCALE).setDepth(DEPTH.items).setVisible(false));
+    this.steam = this.add.particles(0, 0, 'steam', {
+      emitting: false, lifespan: { min: 600, max: 1000 }, speedY: { min: -90, max: -50 }, speedX: { min: -14, max: 14 },
+      scale: { start: SPRITE_SCALE * 0.4, end: SPRITE_SCALE * 1.7 }, alpha: { start: 0.85, end: 0 },
+    }).setDepth(DEPTH.items);
+    this.puffs = level.enemies.map((_, i) => i * 0.13);
+    this.embers = this.add.particles(0, 0, 'ember', {
+      emitting: false, lifespan: { min: 250, max: 500 }, speed: { min: 5, max: 40 },
+      scale: { start: SPRITE_SCALE, end: 0 }, alpha: { start: 0.9, end: 0 },
+    }).setDepth(DEPTH.effects);
     this.hero = this.add.image(player.x, player.y, 'hero-idle').setScale(SPRITE_SCALE).setDepth(DEPTH.hero);
     this.last = { x: player.x, y: player.y };
 
@@ -89,7 +128,7 @@ export class LevelScene extends Phaser.Scene {
     this.showIntro();
 
     this.audio = soundFor(this);
-    this.audio.music('level');
+    this.audio.music(this.info.id === 'volcano' ? 'volcano' : 'level');
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.hushEnemies());
 
     const keyboard = this.input.keyboard;
@@ -144,8 +183,8 @@ export class LevelScene extends Phaser.Scene {
       for (const event of world.step(input)) this.react(event);
       this.spareTime -= DT;
     }
-    this.audio.voice('kettler', world.hear('kettler'));
-    this.audio.voice('sandMonster', world.hear('sandMonster'));
+    this.audio.voice('squeal', world.hear('kettler'));
+    this.audio.voice('growl', world.hear(this.info.id === 'volcano' ? 'lavaCrab' : 'sandMonster'));
     this.draw(dt, this.spareTime / DT);
   }
 
@@ -174,19 +213,24 @@ export class LevelScene extends Phaser.Scene {
       this.ringSprites[i].setVisible(!ring.taken).setScale(SPRITE_SCALE * Math.cos(now * 3 + ring.x * 0.004), SPRITE_SCALE);
     });
     world.level.enemies.forEach((e, i) => {
+      // A lava crab swells and shakes before it erupts.
+      const swell = swelling(e);
+      if (e.kind === 'kettler' && e.alive) this.puffSteam(i, dt);
       this.enemySprites[i]
         .setVisible(e.alive)
-        .setPosition(e.x, e.y)
+        .setPosition(e.x + Math.sin(now * 60) * swell * 2, e.y - swell * e.radius * 0.25)
+        .setScale(SPRITE_SCALE * (1 + swell * 0.25))
         .setFlipX(e.dir > 0)
-        .setTexture(`${e.kind === 'sandMonster' ? 'monster' : 'kettler'}${Math.floor(now * 5) % 2}`);
+        .setTexture(`${SPRITES[e.kind].body}${Math.floor(now * 5) % 2}`);
       // The mound shudders harder just before the monster bursts out.
-      const shudder = e.clock > 1 ? 3 : 1;
+      const shudder = e.clock > 0.9 ? 3 : 1;
       this.mounds[i]
         .setVisible(e.alive && e.kind === 'sandMonster' && e.up < 0.5)
         .setPosition(e.x + Math.sin(now * 45) * shudder, e.ground + 2)
         .setScale(SPRITE_SCALE, SPRITE_SCALE * (1 + Math.sin(now * 30) * 0.06 * shudder));
     });
 
+    this.drawHazards(now);
     this.moveCamera(x, y, dt);
 
     const m = Math.floor(world.time / 60);
@@ -217,6 +261,10 @@ export class LevelScene extends Phaser.Scene {
     this.near.tilePositionX = camera.scrollX * 0.35;
     this.far.y = VIEW_H - 420 - (camera.scrollY - 500) * 0.08;
     this.near.y = VIEW_H - 310 - (camera.scrollY - 500) * 0.18;
+    for (const { sprite, x: at, y: top } of this.falls) {
+      sprite.setPosition(at - (this.far.tilePositionX % 1280), this.far.y + top);
+      sprite.tilePositionY -= 150 * dt;
+    }
   }
 
   private react(event: GameEvent): void {
@@ -230,19 +278,49 @@ export class LevelScene extends Phaser.Scene {
       }
       case 'enemy': {
         const e = this.world.level.enemies[event.index];
-        if (e.kind === 'sandMonster') {
-          this.audio.play('smashSandMonster');
-          this.explode(e.x, e.y);
-        } else {
+        if (e.kind === 'kettler') {
           this.audio.play('smashKettler');
-          this.burst('puff', e.x, e.y, 9, 70);
-          this.burst('spark', e.x, e.y, 6, 90);
+          this.burst('spark', e.x, e.y, 8, 90);
+          this.scatterKettle(e);
+        } else {
+          this.audio.play('smashSandMonster');
+          this.explode(e);
         }
         break;
       }
       case 'emerge':
         this.audio.play('roar', this.world.hear(this.world.level.enemies[event.index]));
         break;
+      case 'spew': {
+        const e = this.world.level.enemies[event.index];
+        this.audio.play('spew', this.world.hear(e));
+        this.throwOut(e.x, e.y - e.radius, 'ember', 22, {
+          angle: { min: 264, max: 276 }, speed: { min: 200, max: 680 }, gravityY: 900,
+          lifespan: { min: 400, max: 900 }, scale: { start: SPRITE_SCALE * 1.3, end: 0 },
+        });
+        break;
+      }
+      case 'splat':
+        this.audio.play('splat', this.world.hear(event));
+        this.throwOut(event.x, event.y - 4, 'ember', 8, {
+          angle: { min: 200, max: 340 }, speed: { min: 40, max: 180 }, gravityY: 600,
+          lifespan: { min: 250, max: 500 }, scale: { start: SPRITE_SCALE, end: 0 },
+        });
+        break;
+      case 'loosen':
+        this.audio.play('loosen', this.world.hear(this.hearSpike(event.index)));
+        break;
+      case 'shatter': {
+        const { x } = this.world.level.spikes[event.index];
+        this.audio.play('shatter', this.world.hear(this.hearSpike(event.index)));
+        this.throwOut(x, event.y - 14, 'rock-chunk', 16, {
+          ...SOLID, speed: { min: 120, max: 420 }, scale: { min: SPRITE_SCALE * 0.4, max: SPRITE_SCALE * 1.1 },
+        });
+        this.throwOut(x, event.y - 6, 'puff', 8, {
+          speed: { min: 30, max: 130 }, lifespan: 600, scale: { start: SPRITE_SCALE, end: SPRITE_SCALE * 3 }, alpha: { start: 0.6, end: 0 },
+        });
+        break;
+      }
       case 'hurt':
         this.audio.play('hurt');
         this.burst('ring', p.x, p.y, Math.min(event.lost, 16), 150);
@@ -276,34 +354,147 @@ export class LevelScene extends Phaser.Scene {
   }
 
   private hushEnemies(): void {
-    for (const kind of ['kettler', 'sandMonster'] as const) this.audio.voice(kind, { volume: 0, pan: 0 });
+    for (const name of ['squeal', 'growl'] as const) this.audio.voice(name, { volume: 0, pan: 0 });
   }
 
-  /** Blows a sand monster to bits. */
-  private explode(x: number, y: number): void {
+  /** Blows a sand monster or lava crab to bits. */
+  private explode({ x, y, kind }: Enemy): void {
+    const lava = kind === 'lavaCrab';
     const flash = this.add.image(x, y, 'flash').setScale(SPRITE_SCALE * 0.6).setDepth(DEPTH.effects + 1);
     this.tweens.add({
       targets: flash, scale: SPRITE_SCALE * 3.4, alpha: 0, duration: 260, ease: 'Cubic.easeOut',
       onComplete: () => flash.destroy(),
     });
-    const throwOut = (texture: string, n: number, config: Phaser.Types.GameObjects.Particles.ParticleEmitterConfig) => {
-      const bits = this.add.particles(x, y, texture, { emitting: false, ...config }).setDepth(DEPTH.effects);
-      bits.explode(n);
-      this.time.delayedCall(2000, () => bits.destroy());
-    };
-    throwOut('sand-cloud', 18, {
+    this.throwOut(x, y, lava ? 'lava-cloud' : 'sand-cloud', 18, {
       speed: { min: 40, max: 260 }, lifespan: { min: 500, max: 1000 },
       scale: { start: SPRITE_SCALE, end: SPRITE_SCALE * 3 }, alpha: { start: 0.9, end: 0 },
     });
-    // Solid bits fly up and fall back down.
-    const solid = {
-      angle: { min: 200, max: 340 }, speed: { min: 260, max: 780 }, gravityY: 1300,
-      lifespan: { min: 900, max: 1500 }, rotate: { start: 0, end: 720 }, alpha: { start: 1, end: 0, ease: 'Expo.easeIn' },
-    };
-    throwOut('sand-chunk', 26, { ...solid, scale: { min: SPRITE_SCALE * 0.4, max: SPRITE_SCALE * 1.5 } });
-    throwOut('monster-tooth', 7, { ...solid, scale: SPRITE_SCALE });
-    throwOut('monster-eye', 2, { ...solid, scale: SPRITE_SCALE * 1.3 });
+    this.throwOut(x, y, lava ? 'rock-chunk' : 'sand-chunk', 26, {
+      ...SOLID, scale: { min: SPRITE_SCALE * 0.4, max: SPRITE_SCALE * 1.5 },
+    });
+    if (lava) {
+      this.throwOut(x, y, 'ember', 24, { ...SOLID, scale: { start: SPRITE_SCALE * 1.4, end: 0 } });
+      this.throwOut(x, y, 'crab-claw', 2, { ...SOLID, scale: SPRITE_SCALE });
+    } else {
+      this.throwOut(x, y, 'monster-tooth', 7, { ...SOLID, scale: SPRITE_SCALE });
+      this.throwOut(x, y, 'monster-eye', 2, { ...SOLID, scale: SPRITE_SCALE * 1.3 });
+    }
     this.cameras.main.shake(260, 0.006);
+  }
+
+  /** Bursts a Kettler into parts, which bounce along the ground. */
+  private scatterKettle({ x, y, ground }: Enemy): void {
+    this.throwOut(x, y, 'steam', 14, {
+      speed: { min: 30, max: 170 }, lifespan: { min: 500, max: 1000 },
+      scale: { start: SPRITE_SCALE, end: SPRITE_SCALE * 2.6 }, alpha: { start: 0.9, end: 0 },
+    });
+    const parts = { 'kettle-lid': 1, 'kettle-spout': 1, 'kettle-handle': 1, 'kettle-plate': 6, 'kettle-bolt': 12 };
+    for (const [part, n] of Object.entries(parts)) {
+      this.throwOut(x, y, part, n, {
+        ...SOLID, speed: { min: 200, max: 560 }, lifespan: { min: 1300, max: 1900 }, bounce: 0.55, scale: SPRITE_SCALE,
+      }).addParticleBounds(x - 2000, ground - 2000, 4000, 1992, false, false, false, true);
+    }
+  }
+
+  /** Throws out `n` particles, then clears up after them. */
+  private throwOut(x: number, y: number, texture: string, n: number, config: EmitterConfig): Emitter {
+    const bits = this.add.particles(x, y, texture, { emitting: false, ...config }).setDepth(DEPTH.effects);
+    bits.explode(n);
+    this.time.delayedCall(2000, () => bits.destroy());
+    return bits;
+  }
+
+  /** Kettlers puff steam from the spout, faster as they come to the boil near you. */
+  private puffSteam(index: number, dt: number): void {
+    const e = this.world.level.enemies[index];
+    this.puffs[index] -= dt;
+    if (this.puffs[index] > 0 || Math.abs(e.x - this.world.player.x) > VIEW_W) return;
+    this.puffs[index] = 0.26 - this.world.hear(e).volume * 0.2;
+    this.steam.emitParticleAt(e.x + e.dir * 29, e.y - 15);
+  }
+
+  private addLavaFalls(): void {
+    this.falls = [];
+    if (this.info.id !== 'volcano') return;
+    for (const { x, y, w } of LAVA_FALLS) {
+      // One for each repeat of the wall that can be in view.
+      for (const at of [x, x + 1280]) {
+        const sprite = this.add.tileSprite(at, 0, w, lavaFallHeight(y), 'lava-fall').setOrigin(0).setScrollFactor(0);
+        sprite.tileScaleX = w / 64;
+        this.falls.push({ sprite, x: at, y });
+      }
+    }
+  }
+
+  /** The roof, its spikes and the lava in the pits, for levels that have them. */
+  private addCave(): void {
+    const { level } = this.world;
+    const { id } = this.info;
+    if (level.ceiling) {
+      createCeiling(this, id, level.ceiling).forEach((top, i) => {
+        this.add.image(i * CHUNK_W, top, `${id}-ceiling${i}`).setOrigin(0).setDepth(DEPTH.buried);
+        this.add.rectangle(i * CHUNK_W, top + 1, CHUNK_W, 2000, caveRoof(id)).setOrigin(0, 1).setDepth(DEPTH.buried);
+      });
+    }
+    this.spikeSprites = level.spikes.map((s) => {
+      const hanging = s.kind === 'stalactite';
+      return this.add.image(s.x, s.y, s.kind)
+        .setOrigin(0.5, 0.96)
+        .setScale((s.height / 120) * SPRITE_SCALE)
+        .setAngle(hanging ? 180 : 0)
+        .setDepth(hanging ? DEPTH.hanging : DEPTH.buried);
+    });
+    this.fireBars = level.fireBars.map(({ x, y, ground, half }) => {
+      const post = this.add.image(x, ground + 6, 'fire-post').setOrigin(0.5, 1).setDepth(DEPTH.buried);
+      post.setDisplaySize(256 * SPRITE_SCALE * 2, (ground + 6 - y) * (256 / 244));
+      const beam = this.add.image(x, y, 'fire-bar').setScale((half / 120) * SPRITE_SCALE, SPRITE_SCALE).setDepth(DEPTH.items);
+      this.add.image(x, y, 'fire-hub').setScale(SPRITE_SCALE).setDepth(DEPTH.items);
+      const flames = [0, 1].map(() => this.add.image(x, y, 'flame0').setScale(SPRITE_SCALE).setDepth(DEPTH.effects));
+      return { beam, flames };
+    });
+    this.blobSprites = [];
+    this.lakes = [];
+    const { lava } = level;
+    if (lava === undefined) return;
+    const edges = level.tracks.filter((t) => t.kind === 'wall').map((t) => t.minX);
+    for (let i = 0; i < edges.length; i += 2) {
+      // It reaches a little under the ground on both sides, which hides its ends.
+      const width = edges[i + 1] - edges[i] + 40;
+      this.lakes.push(this.add.tileSprite(edges[i] - 20, lava - 8, width, 160, 'lava-lake').setOrigin(0).setDepth(DEPTH.lava));
+    }
+  }
+
+  private drawHazards(now: number): void {
+    const { level, blobs } = this.world;
+    level.spikes.forEach((s, i) => {
+      const shake = s.state === 'loose' ? Math.sin(now * 70) * 4 : 0;
+      this.spikeSprites[i].setVisible(s.state !== 'gone').setPosition(s.x + shake, s.y);
+    });
+    level.fireBars.forEach((bar, i) => {
+      const { beam, flames } = this.fireBars[i];
+      beam.rotation = bar.angle;
+      fireOf(bar).forEach(({ x, y }, end) => {
+        flames[end].setPosition(x, y).setTexture(`flame${Math.floor(now * 12 + end) % 2}`);
+        if (Math.random() < 0.25) this.embers.emitParticleAt(x, y);
+      });
+    });
+    // These go behind the crabs, so lava falls back into the crater it came from.
+    while (this.blobSprites.length < blobs.length) {
+      this.blobSprites.push(this.add.image(0, 0, 'lava-blob').setScale(SPRITE_SCALE).setDepth(DEPTH.hanging));
+    }
+    this.blobSprites.forEach((sprite, i) => {
+      const blob = blobs[i];
+      sprite.setVisible(blob !== undefined);
+      if (!blob) return;
+      sprite.setPosition(blob.x, blob.y);
+      if (Math.random() < 0.4) this.embers.emitParticleAt(blob.x, blob.y);
+    });
+    for (const lake of this.lakes) lake.tilePositionX = now * 22;
+  }
+
+  /** Where a stalactite sounds from: level with the player, so it is loud enough to be a warning. */
+  private hearSpike(index: number): { x: number; y: number } {
+    return { x: this.world.level.spikes[index].x, y: this.world.player.y };
   }
 
   /** Throws `n` images outwards and fades them. */

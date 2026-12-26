@@ -5,8 +5,8 @@ import { LEVELS } from '../sim/level.ts';
 import { soundFor, type Sound } from '../sound.ts';
 import { FONT, VIEW_H, VIEW_W } from '../view.ts';
 
-const CARD = { w: 440, h: 190, y: 560, gap: 40 };
-const PICTURES = { kettlers: 'kettler0', dunes: 'monster0' };
+const CARD = { w: 390, h: 190, y: 560, gap: 24 };
+const PICTURES = { kettlers: 'kettler0', dunes: 'monster0', volcano: 'crab0' };
 
 /** The title, and the choice of level. */
 export class TitleScene extends Phaser.Scene {
@@ -74,8 +74,8 @@ export class TitleScene extends Phaser.Scene {
 
     const picture = this.add.image(x, y - 44, PICTURES[level.id]).setScale(SPRITE_SCALE * 1.1);
     if (!open) picture.setTint(0x140a18).setAlpha(0.8);
-    this.text(x, y + 28, level.name, 32).setAlpha(open ? 1 : 0.6);
-    this.text(x, y + 66, open ? `Level ${index + 1}` : `Finish ${LEVELS[index - 1].name} to unlock`, 20)
+    this.text(x, y + 28, level.name, 28).setAlpha(open ? 1 : 0.6);
+    this.text(x, y + 66, open ? `Level ${index + 1}` : `Finish ${LEVELS[index - 1].name} to unlock`, 17)
       .setAlpha(open ? 0.85 : 0.75);
 
     this.add.zone(x, y, w, h).setInteractive({ useHandCursor: open })

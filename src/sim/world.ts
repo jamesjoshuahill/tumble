@@ -1,4 +1,4 @@
-import { LEVELS, groundY, type Enemy, type Level } from './level.ts';
+import { LEVELS, groundY, type Enemy, type FireBar, type Level, type Spike } from './level.ts';
 import type { Sample, Track } from './track.ts';
 
 /** The simulation always advances by this much, whatever the frame rate. */
@@ -8,6 +8,9 @@ export const DT = 1 / 120;
 export const TUNING = {
   radius: 22,
   accel: 340,
+  /** Extra push from a standstill, fading to nothing at `launchSpeed`. */
+  launch: 450,
+  launchSpeed: 300,
   friction: 340,
   brake: 1700,
   /** Fastest you can get by running on the flat. Slopes can take you past it. */
@@ -35,6 +38,15 @@ const RING_RADIUS = 18;
 const ENEMY_SPEED = 60;
 /** A sand monster hides, bursts out, stays up, then sinks: seconds for each. */
 const MONSTER = { hide: 1.6, rise: 0.3, stay: 1.3, sink: 0.4 };
+/** A lava crab walks, stops to swell up, then spews: seconds for each. */
+const CRAB = { walk: 2.6, swell: 0.6, spew: 0.7 };
+const CRAB_SPEED = 95;
+/** Upward speeds of the blobs in one eruption, evenly spread over its time. */
+const SPEW_SPEEDS = [700, 560, 660, 500, 620];
+const BLOB = { radius: 9, gravity: 900 };
+const FIRE_RADIUS = 13;
+/** How long a stalactite shakes before it falls. */
+const LOOSE_TIME = 0.4;
 /** Sand monsters can hurt, and be hit, once they are this far out. */
 const MONSTER_ACTIVE = 0.6;
 /** How far away an enemy can be heard. */
@@ -53,10 +65,23 @@ export type GameEvent =
   | { type: 'enemy'; index: number }
   /** A sand monster starts to burst out. */
   | { type: 'emerge'; index: number }
+  /** A lava crab erupts. */
+  | { type: 'spew'; index: number }
+  /** A blob of lava lands. */
+  | { type: 'splat'; x: number; y: number }
+  /** A stalactite comes loose, then hits the ground. */
+  | { type: 'loosen'; index: number }
+  | { type: 'shatter'; index: number; y: number }
   | { type: 'hurt'; lost: number }
   | { type: 'checkpoint'; index: number }
   | { type: 'respawn' }
   | { type: 'finish' };
+
+export interface Blob {
+  x: number;
+  y: number;
+  vy: number;
+}
 
 /** How a sound reaches the player. */
 export interface Heard {
@@ -89,6 +114,8 @@ export interface Player {
 export class World {
   readonly level: Level;
   readonly player: Player;
+  /** Lava in the air. */
+  blobs: Blob[] = [];
   rings = 0;
   defeated = 0;
   time = 0;
@@ -136,19 +163,22 @@ export class World {
     this.stepEnemies();
     this.touchRings();
     this.touchEnemies();
+    this.stepBlobs();
+    this.stepSpikes();
+    this.stepFireBars();
     this.checkProgress();
     return this.events;
   }
 
-  /** How loudly the player hears an enemy, or the loudest one of a kind. */
-  hear(from: Enemy | Enemy['kind']): Heard {
+  /** How loudly the player hears a place, an enemy, or the loudest enemy of a kind. */
+  hear(from: { x: number; y: number } | Enemy | Enemy['kind']): Heard {
     if (typeof from === 'string') {
       return this.level.enemies
         .filter((e) => e.kind === from)
         .map((e) => this.hear(e))
         .reduce((a, b) => (b.volume > a.volume ? b : a), { volume: 0, pan: 0 });
     }
-    if (!from.alive || this.finished) return { volume: 0, pan: 0 };
+    if (this.finished || ('alive' in from && !from.alive)) return { volume: 0, pan: 0 };
     const dx = from.x - this.player.x;
     const away = Math.hypot(dx, from.y - this.player.y) / EARSHOT;
     return { volume: Math.max(0, 1 - away) ** 2, pan: clamp(dx / EARSHOT, -1, 1) * 0.7 };
@@ -200,7 +230,9 @@ export class World {
       const along = p.speed * move;
       if (along < 0) p.speed += move * TUNING.brake * DT;
       else if (along < TUNING.topSpeed) {
-        p.speed = move * Math.min(TUNING.topSpeed, along + TUNING.accel * DT);
+        // Not in loops, or you could walk up the side of one.
+        const push = track.loopAt(p.s) ? 0 : TUNING.launch * Math.max(0, 1 - along / TUNING.launchSpeed);
+        p.speed = move * Math.min(TUNING.topSpeed, along + (TUNING.accel + push) * DT);
       } else p.speed = move * Math.max(TUNING.topSpeed, along - TUNING.overspeedDrag * DT);
     } else {
       const loss = TUNING.friction * (this.finished ? 2 : 1) * DT;
@@ -324,6 +356,7 @@ export class World {
   private stepEnemies(): void {
     this.level.enemies.forEach((e, index) => {
       if (!e.alive) return;
+      if (e.kind === 'lavaCrab' && this.stepCrab(e, index)) return;
       if (e.kind === 'sandMonster') {
         e.clock = (e.clock + DT) % (MONSTER.hide + MONSTER.rise + MONSTER.stay + MONSTER.sink);
         const buried = e.up === 0;
@@ -334,10 +367,79 @@ export class World {
         if (buried && e.up > 0) this.events.push({ type: 'emerge', index });
         if (e.up > 0) return; // It only moves about while buried.
       }
-      e.x += e.dir * ENEMY_SPEED * DT;
+      e.x += e.dir * (e.kind === 'lavaCrab' ? CRAB_SPEED : ENEMY_SPEED) * DT;
       if (e.x <= e.minX) e.dir = 1;
       else if (e.x >= e.maxX) e.dir = -1;
     });
+  }
+
+  /** Runs a crab's cycle. Returns whether it is standing still to spew. */
+  private stepCrab(e: Enemy, index: number): boolean {
+    const spewing = (clock: number) => Math.floor(((clock - CRAB.walk - CRAB.swell) / CRAB.spew) * SPEW_SPEEDS.length);
+    const before = spewing(e.clock);
+    e.clock += DT;
+    const n = spewing(e.clock);
+    if (n > before && n >= 0 && n < SPEW_SPEEDS.length) {
+      this.blobs.push({ x: e.x, y: e.y - e.radius, vy: -SPEW_SPEEDS[n] });
+      if (n === 0) this.events.push({ type: 'spew', index });
+    }
+    e.clock %= CRAB.walk + CRAB.swell + CRAB.spew;
+    return e.clock > CRAB.walk;
+  }
+
+  private stepBlobs(): void {
+    const p = this.player;
+    const { tracks, lava, bottom } = this.level;
+    const flying = this.blobs;
+    this.blobs = [];
+    for (const blob of flying) {
+      blob.vy += BLOB.gravity * DT;
+      blob.y += blob.vy * DT;
+      if (Math.hypot(blob.x - p.x, blob.y - p.y) < TUNING.radius + BLOB.radius && this.harm(blob.x)) {
+        // Going back to the checkpoint clears all the lava.
+        if (!p.hurt) return;
+        continue;
+      }
+      const floor = groundY(tracks, blob.x) ?? lava ?? bottom;
+      if (blob.vy > 0 && blob.y > floor) this.events.push({ type: 'splat', x: blob.x, y: floor });
+      else this.blobs.push(blob);
+    }
+  }
+
+  private stepSpikes(): void {
+    const p = this.player;
+    for (const [index, spike] of this.level.spikes.entries()) {
+      if (spike.state === 'gone') continue;
+      if (spike.kind === 'stalactite') {
+        if (spike.state === 'still' && !this.finished && Math.abs(p.x - spike.x) < spike.reach) {
+          spike.state = 'loose';
+          this.events.push({ type: 'loosen', index });
+        } else if (spike.state === 'loose') {
+          spike.clock += DT;
+          if (spike.clock > LOOSE_TIME) spike.state = 'falling';
+        } else if (spike.state === 'falling') {
+          spike.vy += TUNING.gravity * DT;
+          spike.y += spike.vy * DT;
+          const floor = groundY(this.level.tracks, spike.x) ?? this.level.bottom;
+          if (spike.y + spike.height > floor) {
+            spike.state = 'gone';
+            this.events.push({ type: 'shatter', index, y: floor });
+            continue;
+          }
+        }
+      }
+      if (touchesSpike(p, spike) && this.harm(spike.x) && !p.hurt) return;
+    }
+  }
+
+  private stepFireBars(): void {
+    const p = this.player;
+    for (const bar of this.level.fireBars) {
+      bar.angle = (bar.angle + bar.spin * DT) % (Math.PI * 2);
+      for (const fire of fireOf(bar)) {
+        if (Math.hypot(fire.x - p.x, fire.y - p.y) < TUNING.radius + FIRE_RADIUS) this.harm(fire.x);
+      }
+    }
   }
 
   private touchRings(): void {
@@ -364,8 +466,16 @@ export class World {
         if (p.vy > 0) p.vy = -Math.max(380, p.vy * 0.8);
         this.canCutJump = true;
         this.events.push({ type: 'enemy', index });
-      } else if (p.invulnerable <= 0) this.hurt(e.x);
+      } else this.harm(e.x);
     });
+  }
+
+  /** Hurts the player, unless they are safe for now. Returns whether it did. */
+  private harm(fromX: number): boolean {
+    const p = this.player;
+    if (this.finished || p.hurt || p.invulnerable > 0) return false;
+    this.hurt(fromX);
+    return true;
   }
 
   private hurt(fromX: number): void {
@@ -389,6 +499,12 @@ export class World {
     this.rings = 0;
     for (const r of this.level.rings) r.taken = false;
     for (const e of this.level.enemies) e.alive = true;
+    for (const spike of this.level.spikes) {
+      spike.state = 'still';
+      spike.y = spike.homeY;
+      spike.clock = spike.vy = 0;
+    }
+    this.blobs = [];
     this.defeated = 0;
     this.player.invulnerable = TUNING.invulnerable;
     this.placeAt(this.level.checkpoints[this.checkpoint]);
@@ -398,7 +514,7 @@ export class World {
   private checkProgress(): void {
     const p = this.player;
     const { checkpoints, finishX, bottom, width } = this.level;
-    if (p.y > bottom) {
+    if (p.y > (this.level.lava ?? bottom)) {
       this.respawn();
       return;
     }
@@ -412,6 +528,28 @@ export class World {
       this.events.push({ type: 'finish' });
     }
   }
+}
+
+/** How swollen a lava crab is: rises to 1, then stays there while it spews. */
+export function swelling(e: Enemy): number {
+  return e.kind === 'lavaCrab' ? clamp((e.clock - CRAB.walk) / CRAB.swell, 0, 1) : 0;
+}
+
+/** Where the fire is at each end of a bar. */
+export function fireOf({ x, y, half, angle }: FireBar): { x: number; y: number }[] {
+  const dx = Math.cos(angle) * half;
+  const dy = Math.sin(angle) * half;
+  return [{ x: x + dx, y: y + dy }, { x: x - dx, y: y - dy }];
+}
+
+/** Tests circles that shrink towards the tip, which is a little forgiving. */
+function touchesSpike(p: Player, { kind, x, y, height, half }: Spike): boolean {
+  const towardsTip = kind === 'stalagmite' ? -1 : 1;
+  for (let u = 0.1; u <= 0.9; u += 0.2) {
+    const reach = TUNING.radius + half * (1 - u) * 0.8;
+    if (Math.hypot(p.x - x, p.y - (y + towardsTip * height * u)) < reach) return true;
+  }
+  return false;
 }
 
 function clamp(v: number, lo: number, hi: number): number {

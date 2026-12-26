@@ -1,6 +1,6 @@
 /**
  * All the art, drawn in code at start-up. Everything here is original to this
- * game: Tumble (a pangolin), the Kettlers (clockwork kettles) and the sand monsters.
+ * game: Tumble (a pangolin), the Kettlers (clockwork kettles), and the sand monsters and lava crabs.
  */
 import type * as Phaser from 'phaser';
 import type { Level, LevelInfo } from './sim/level.ts';
@@ -68,7 +68,32 @@ const THEMES: Record<LevelInfo['id'], Theme> = {
     far: drawDunes,
     near: drawBones,
   },
+  volcano: {
+    soil: '#45283a',
+    soilDeep: '#1f1220',
+    strata: '#8a2f22',
+    stones: ['#ff8a2a', '#5e3a4a'],
+    turf: '#7b5868',
+    turfLight: '#c9a0a4',
+    turfDark: '#5a3c4b',
+    shade: '31,18,32',
+    sky: [[0, '#2a0f1f'], [0.45, '#6b1a22'], [0.75, '#c2401f'], [1, '#ff9a3c']],
+    far: drawCaveWall,
+    near: drawRockPillars,
+  },
 };
+
+/**
+ * Where lava pours down the volcano's far wall, within its 1280 px repeat. Two
+ * come from high out of view, and one over a ledge.
+ */
+export const LAVA_FALLS = [
+  { x: 230, y: -400, w: 64 },
+  { x: 610, y: -400, w: 110 },
+  { x: 1010, y: 90, w: 48 },
+];
+const FALL_FOOT = 330;
+export const lavaFallHeight = (y: number): number => FALL_FOOT - y;
 
 type Make = (key: string, w: number, h: number, draw: (c: Ctx) => void) => void;
 
@@ -92,7 +117,7 @@ function maker(scene: Phaser.Scene): { make: Make; sprite: (key: string, size: n
 
 /** Characters and objects used throughout the game. */
 export function createSprites(scene: Phaser.Scene): void {
-  const { sprite } = maker(scene);
+  const { make, sprite } = maker(scene);
 
   sprite('hero-idle', 96, (c) => drawHero(c, null));
   for (let i = 0; i < RUN_FRAMES; i++) {
@@ -104,6 +129,35 @@ export function createSprites(scene: Phaser.Scene): void {
   sprite('monster0', 96, (c) => drawSandMonster(c, 0));
   sprite('monster1', 96, (c) => drawSandMonster(c, 1));
   sprite('mound', 96, drawMound);
+  sprite('crab0', 130, (c) => drawLavaCrab(c, 0));
+  sprite('crab1', 130, (c) => drawLavaCrab(c, 1));
+  sprite('crab-claw', 48, drawClaw);
+  sprite('flame0', 80, (c) => drawFlame(c, 0));
+  sprite('flame1', 80, (c) => drawFlame(c, 1));
+  // A bar 240 long, and a post 240 tall for it to spin on. They get stretched to fit.
+  sprite('fire-bar', 256, (c) => {
+    shape(c, '#5b5f73', () => c.roundRect(-118, -7, 236, 14, 5), 4);
+    c.fillStyle = '#9aa0b8';
+    c.fillRect(-112, -4, 224, 3);
+    for (const side of [-1, 1]) {
+      shape(c, '#3a3d4f', () => c.roundRect(side * 108 - 12, -11, 24, 22, 5), 4);
+      c.fillStyle = '#cfd4e6';
+      for (const x of [34, 74]) disc(c, side * x, 1, 2.5);
+    }
+  });
+  sprite('fire-post', 256, (c) => {
+    shape(c, '#6b4a58', () => {
+      c.moveTo(-17, 124);
+      c.lineTo(-7, -120);
+      c.lineTo(7, -120);
+      c.lineTo(17, 124);
+      c.closePath();
+    }, 4);
+  });
+  sprite('fire-hub', 48, (c) => {
+    shape(c, '#3a3d4f', () => c.arc(0, 0, 16, 0, Math.PI * 2), 4);
+    shape(c, '#ffc53d', () => c.arc(0, 0, 7, 0, Math.PI * 2), 3);
+  });
   sprite('sun', 200, (c) => {
     c.fillStyle = 'rgba(255,244,200,0.45)';
     disc(c, 0, 0, 92);
@@ -119,6 +173,163 @@ export function createSprites(scene: Phaser.Scene): void {
     disc(c, 0, 0, 10);
   });
 
+  sprite('steam', 40, (c) => {
+    const g = c.createRadialGradient(0, 0, 2, 0, 0, 18);
+    g.addColorStop(0, 'rgba(255,255,255,0.95)');
+    g.addColorStop(0.6, 'rgba(240,246,255,0.6)');
+    g.addColorStop(1, 'rgba(230,240,255,0)');
+    c.fillStyle = g;
+    disc(c, 0, 0, 18);
+  });
+
+  // What a smashed Kettler falls apart into.
+  sprite('kettle-lid', 48, (c) => {
+    shape(c, '#d9485f', () => c.roundRect(-17, -3, 34, 8, 3));
+    shape(c, '#ffd166', () => c.arc(0, -7, 4.5, 0, Math.PI * 2), 2);
+  });
+  sprite('kettle-spout', 40, (c) => shape(c, '#8fabc6', () => {
+    c.moveTo(12, 10);
+    c.lineTo(-13, -5);
+    c.lineTo(-6, -11);
+    c.lineTo(13, -3);
+    c.closePath();
+  }));
+  sprite('kettle-handle', 40, (c) => {
+    for (const [colour, width] of [[C.outline, 7], ['#d9485f', 3]] as const) {
+      c.strokeStyle = colour;
+      c.lineWidth = width;
+      c.beginPath();
+      c.arc(-3, 0, 11, -1.6, 1.5);
+      c.stroke();
+    }
+  });
+  sprite('kettle-plate', 40, (c) => {
+    shape(c, '#9db9d0', () => {
+      c.moveTo(-13, -9);
+      c.quadraticCurveTo(3, -14, 13, -7);
+      c.lineTo(10, 10);
+      c.lineTo(1, 5);
+      c.lineTo(-9, 11);
+      c.closePath();
+    });
+    c.fillStyle = '#557196';
+    disc(c, -7, -4, 2);
+    disc(c, 8, -3, 2);
+  });
+  sprite('kettle-bolt', 16, (c) => {
+    shape(c, '#cfe0ec', () => {
+      for (let i = 0; i < 6; i++) c.lineTo(Math.cos((i * Math.PI) / 3) * 5.5, Math.sin((i * Math.PI) / 3) * 5.5);
+      c.closePath();
+    }, 2);
+    c.fillStyle = C.outline;
+    disc(c, 0, 0, 1.6);
+  });
+
+  // Both kinds of spike, 120 long and pointing up. They get stretched to fit.
+  for (const [key, low, high, crack] of [
+    ['stalagmite', '#5a3546', '#e8c3b0', '#8f5a5f'],
+    ['stalactite', '#4a2a3c', '#ffb56b', '#ff7a1f'],
+  ] as const) {
+    sprite(key, 130, (c) => {
+      const rock = c.createLinearGradient(0, 60, 0, -60);
+      rock.addColorStop(0, low);
+      rock.addColorStop(1, high);
+      shape(c, rock, () => {
+        c.moveTo(-36, 60);
+        c.lineTo(-22, 22);
+        c.lineTo(-17, 18);
+        c.lineTo(-7, -30);
+        c.lineTo(0, -60);
+        c.lineTo(8, -22);
+        c.lineTo(15, -14);
+        c.lineTo(23, 26);
+        c.lineTo(36, 60);
+        c.closePath();
+      }, 4);
+      c.strokeStyle = crack;
+      c.lineWidth = 3;
+      c.beginPath();
+      c.moveTo(-10, 54);
+      c.lineTo(-3, 28);
+      c.lineTo(-7, 8);
+      c.lineTo(1, -22);
+      c.moveTo(-3, 28);
+      c.lineTo(10, 14);
+      c.stroke();
+    });
+  }
+  sprite('rock-chunk', 32, (c) => drawChunk(c, '#6a4654'));
+  sprite('ember', 20, (c) => {
+    c.fillStyle = 'rgba(255,122,31,0.5)';
+    disc(c, 0, 0, 9);
+    c.fillStyle = '#ffd35c';
+    disc(c, 0, 0, 5);
+  });
+  sprite('lava-blob', 40, (c) => {
+    c.fillStyle = 'rgba(255,110,30,0.4)';
+    disc(c, 0, 0, 17);
+    shape(c, '#ff7a1f', () => c.arc(0, 0, 10, 0, Math.PI * 2), 2);
+    c.fillStyle = '#ffe07a';
+    disc(c, -2, -2, 5);
+  });
+  sprite('lava-cloud', 64, (c) => {
+    const g = c.createRadialGradient(0, 0, 4, 0, 0, 30);
+    g.addColorStop(0, 'rgba(255,226,120,0.95)');
+    g.addColorStop(0.5, 'rgba(255,110,30,0.8)');
+    g.addColorStop(1, 'rgba(120,30,30,0)');
+    c.fillStyle = g;
+    disc(c, 0, 0, 30);
+  });
+  // Both of these repeat, so whatever crosses one edge comes back at the other.
+  make('lava-fall', 64, 256, (c) => {
+    const g = c.createLinearGradient(0, 0, 64, 0);
+    for (const [at, colour] of [[0, '#c8321a'], [0.2, '#ff7a1f'], [0.5, '#ffc04a'], [0.8, '#ff7a1f'], [1, '#c8321a']] as const) {
+      g.addColorStop(at, colour);
+    }
+    c.fillStyle = g;
+    c.fillRect(0, 0, 64, 256);
+    c.lineCap = 'round';
+    for (const [x, y, length, width, colour] of [
+      [12, 20, 90, 5, '#ffb03c'], [26, 120, 110, 7, '#fff0a0'], [36, 10, 80, 5, '#fff0a0'],
+      [46, 150, 100, 6, '#ffd35c'], [55, 60, 70, 4, '#ff9a3c'], [18, 200, 60, 4, '#e2521c'], [41, 100, 40, 4, '#e2521c'],
+    ] as const) {
+      c.strokeStyle = colour;
+      c.lineWidth = width;
+      for (const dy of [-256, 0]) {
+        c.beginPath();
+        c.moveTo(x, y + dy);
+        c.lineTo(x, y + dy + length);
+        c.stroke();
+      }
+    }
+  });
+  make('lava-lake', 256, 164, (c) => {
+    const wave = (x: number) => 9 + Math.sin((x / 256) * Math.PI * 4) * 4 + Math.sin((x / 256) * Math.PI * 10) * 2;
+    const trace = (dy: number) => {
+      c.beginPath();
+      for (let x = -8; x <= 264; x += 4) c.lineTo(x, wave(x) + dy);
+    };
+    const g = c.createLinearGradient(0, 0, 0, 162);
+    g.addColorStop(0, '#ff8a2a');
+    g.addColorStop(0.4, '#e2521c');
+    g.addColorStop(1, '#8a1f1a');
+    trace(0);
+    c.lineTo(264, 162);
+    c.lineTo(-8, 162);
+    c.fillStyle = g;
+    c.fill();
+    trace(1);
+    c.strokeStyle = '#ffe07a';
+    c.lineWidth = 6;
+    c.stroke();
+    c.fillStyle = 'rgba(255,192,74,0.6)';
+    for (const [x, y, r] of [[40, 40, 16], [130, 62, 22], [205, 36, 12], [90, 100, 14], [200, 110, 18]]) {
+      c.beginPath();
+      c.ellipse(x, y, r, r * 0.35, 0, 0, Math.PI * 2);
+      c.fill();
+    }
+  });
+
   // What a smashed sand monster flies apart into.
   sprite('sand-cloud', 64, (c) => {
     const g = c.createRadialGradient(0, 0, 4, 0, 0, 30);
@@ -128,15 +339,7 @@ export function createSprites(scene: Phaser.Scene): void {
     c.fillStyle = g;
     disc(c, 0, 0, 30);
   });
-  sprite('sand-chunk', 32, (c) => shape(c, '#d9913f', () => {
-    c.moveTo(-11, -4);
-    c.lineTo(-3, -11);
-    c.lineTo(9, -7);
-    c.lineTo(11, 5);
-    c.lineTo(1, 11);
-    c.lineTo(-9, 7);
-    c.closePath();
-  }));
+  sprite('sand-chunk', 32, (c) => drawChunk(c, '#d9913f'));
   sprite('monster-tooth', 24, (c) => shape(c, '#fff0cf', () => {
     c.moveTo(-6, -7);
     c.lineTo(6, -7);
@@ -187,7 +390,7 @@ export function createTerrain(scene: Phaser.Scene, id: LevelInfo['id'], level: L
 
   // These are big, so only keep one level's at a time.
   for (const key of scene.textures.getTextureKeys()) {
-    if (/-(ground|loop)\d/.test(key) && !key.startsWith(id)) scene.textures.remove(key);
+    if (/-(ground|loop|ceiling)\d/.test(key) && !key.startsWith(id)) scene.textures.remove(key);
   }
 
   const tops: number[] = [];
@@ -216,6 +419,74 @@ export function createTerrain(scene: Phaser.Scene, id: LevelInfo['id'], level: L
     }
   });
   return tops;
+}
+
+/**
+ * Draws a cave's roof, as `<id>-ceiling<n>`. Returns the y each texture starts
+ * at; above that it is solid `caveRoof` colour.
+ */
+export function createCeiling(scene: Phaser.Scene, id: LevelInfo['id'], ceiling: { x: number; y: number }[]): number[] {
+  const { make } = maker(scene);
+  const t = THEMES[id];
+  const width = ceiling[ceiling.length - 1].x;
+  const tops: number[] = [];
+  for (let i = 0; i * CHUNK_W < width; i++) {
+    const left = i * CHUNK_W;
+    const line = ceiling.filter((p) => p.x > left - 100 && p.x < left + CHUNK_W + 100);
+    const top = Math.floor(Math.min(...line.map((p) => p.y))) - 120;
+    const height = Math.ceil(Math.max(...line.map((p) => p.y))) - top + 80;
+    tops.push(top);
+    make(`${id}-ceiling${i}`, CHUNK_W, height, (c) => {
+      c.translate(-left, -top);
+      c.lineJoin = 'round';
+      // Little dark stalactites, which stay put.
+      for (const p of line) {
+        const k = Math.abs(Math.sin(p.x * 12.9898) * 43758.5453) % 1;
+        if (k < 0.35) continue;
+        const half = 7 + k * 9;
+        shape(c, t.soil, () => {
+          c.moveTo(p.x - half, p.y - 14);
+          c.lineTo(p.x + k * 4, p.y + 14 + k * 50);
+          c.lineTo(p.x + half, p.y - 14);
+        }, 3);
+      }
+      const trace = (dy: number) => {
+        c.beginPath();
+        for (const p of line) c.lineTo(p.x, p.y + dy);
+      };
+      trace(0);
+      c.lineTo(line[line.length - 1].x, top - 10);
+      c.lineTo(line[0].x, top - 10);
+      c.closePath();
+      c.fillStyle = t.soilDeep;
+      c.fill();
+      trace(0);
+      c.strokeStyle = C.outline;
+      c.lineWidth = 5;
+      c.stroke();
+      trace(-9);
+      c.strokeStyle = t.turfDark;
+      c.lineWidth = 8;
+      c.stroke();
+    });
+  }
+  return tops;
+}
+
+export function caveRoof(id: LevelInfo['id']): number {
+  return parseInt(THEMES[id].soilDeep.slice(1), 16);
+}
+
+function drawChunk(c: Ctx, colour: string): void {
+  shape(c, colour, () => {
+    c.moveTo(-11, -4);
+    c.lineTo(-3, -11);
+    c.lineTo(9, -7);
+    c.lineTo(11, 5);
+    c.lineTo(1, 11);
+    c.lineTo(-9, 7);
+    c.closePath();
+  });
 }
 
 function loopTextureSize(loop: Loop): number {
@@ -408,6 +679,127 @@ function drawKettler(c: Ctx, step: number): void {
   c.moveTo(-15, -6);
   c.lineTo(1, -7);
   c.stroke();
+}
+
+/**
+ * A lava crab: its shell is a little volcano. Feet at y = 24, and the crater's
+ * rim at about y = -26, which is where the lava comes out.
+ */
+function drawLavaCrab(c: Ctx, step: number): void {
+  // Six bent legs, taking turns.
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 3; i++) {
+      const lift = (i + step + (side > 0 ? 1 : 0)) % 2 ? 5 : 0;
+      const hip = side * (12 + i * 8);
+      const leg = () => {
+        c.beginPath();
+        c.moveTo(hip, 8);
+        c.lineTo(side * (22 + i * 11), 3 - lift + i * 2);
+        c.lineTo(side * (25 + i * 11), 23 - lift);
+        c.stroke();
+      };
+      c.strokeStyle = C.outline;
+      c.lineWidth = 8;
+      leg();
+      c.strokeStyle = '#e23b3b';
+      c.lineWidth = 4;
+      leg();
+    }
+  }
+  // Big pincers, held up either side of the shell.
+  for (const side of [-1, 1]) {
+    const nod = (step ? 3 : -2) * side;
+    c.strokeStyle = C.outline;
+    c.lineWidth = 11;
+    c.beginPath();
+    c.moveTo(side * 26, 6);
+    c.quadraticCurveTo(side * 44, 4, side * 42, -10 + nod);
+    c.stroke();
+    c.strokeStyle = '#c42a35';
+    c.lineWidth = 6;
+    c.stroke();
+    c.save();
+    c.translate(side * 42, -18 + nod);
+    c.scale(side, 1);
+    drawClaw(c);
+    c.restore();
+  }
+  // The shell: cool grey rock, so that it stands out from the cave.
+  const rock = c.createLinearGradient(-30, -26, 30, 14);
+  rock.addColorStop(0, '#b9c3d9');
+  rock.addColorStop(1, '#505b80');
+  shape(c, rock, () => {
+    c.moveTo(-37, 13);
+    c.quadraticCurveTo(-22, 2, -15, -25);
+    c.lineTo(15, -25);
+    c.quadraticCurveTo(22, 2, 37, 13);
+    c.quadraticCurveTo(0, 21, -37, 13);
+    c.closePath();
+  }, 3);
+  // Lava running down from the crater.
+  c.strokeStyle = '#ff8a2a';
+  c.lineWidth = 5;
+  for (const [x, dx, y] of [[-9, -6, -6], [1, 1, -15], [10, 5, -9]]) {
+    c.beginPath();
+    c.moveTo(x, -23);
+    c.lineTo(x + dx, y);
+    c.stroke();
+  }
+  shape(c, '#ff7a1f', () => c.ellipse(0, -26, 16, 5.5, 0, 0, Math.PI * 2), 3);
+  c.fillStyle = '#ffe07a';
+  c.beginPath();
+  c.ellipse(step ? 3 : -3, -26, 8, 2.6, 0, 0, Math.PI * 2);
+  c.fill();
+  // A red face peeping out below, with eyes on stalks.
+  shape(c, '#e23b3b', () => c.ellipse(-4, 13, 19, 9, 0, 0, Math.PI * 2));
+  for (const [x, y] of [[-13, -3], [5, -5]]) {
+    c.strokeStyle = C.outline;
+    c.lineWidth = 7;
+    c.beginPath();
+    c.moveTo(x + 2, 9);
+    c.lineTo(x, y);
+    c.stroke();
+    c.strokeStyle = '#e23b3b';
+    c.lineWidth = 3;
+    c.stroke();
+    shape(c, '#fff6df', () => c.arc(x, y, 7, 0, Math.PI * 2), 2.5);
+    c.fillStyle = C.outline;
+    disc(c, x - 2, y + 0.5, 3);
+  }
+  c.strokeStyle = C.outline;
+  c.lineWidth = 2.5;
+  c.beginPath();
+  c.moveTo(-15, 13);
+  for (const [x, y] of [[-11, 16], [-7, 13], [-3, 16], [1, 13], [5, 16]]) c.lineTo(x, y);
+  c.stroke();
+}
+
+/** An open pincer, pointing up. */
+function drawClaw(c: Ctx): void {
+  shape(c, '#e23b3b', () => {
+    c.moveTo(-6, 8);
+    c.quadraticCurveTo(-16, -6, -6, -18);
+    c.quadraticCurveTo(-6, -8, 1, -4);
+    c.quadraticCurveTo(4, -10, 11, -17);
+    c.quadraticCurveTo(16, -2, 7, 8);
+    c.closePath();
+  }, 3);
+}
+
+/** One flicker of a flame, burning upwards from y = 12. */
+function drawFlame(c: Ctx, step: number): void {
+  const lean = step ? 4 : -4;
+  for (const [size, colour] of [[1, '#e2421c'], [0.72, '#ff8a2a'], [0.42, '#ffe07a']] as const) {
+    c.fillStyle = colour;
+    c.beginPath();
+    c.moveTo(0, 14);
+    c.bezierCurveTo(-22 * size, 14, -19 * size, -6 * size, -7 * size, -14 * size);
+    c.quadraticCurveTo(-5 * size, -6 * size, -1, -8 * size);
+    c.quadraticCurveTo(-2, -20 * size, lean * size, -34 * size);
+    c.quadraticCurveTo(6 * size, -16 * size, 13 * size, -12 * size);
+    c.bezierCurveTo(22 * size, 0, 19 * size, 14, 0, 14);
+    c.fill();
+  }
 }
 
 /** A sand monster, facing left. The ground is at y = 27; it rises from below. */
@@ -664,6 +1056,77 @@ function drawBones(c: Ctx, w: number, h: number): void {
     }
   }
   c.fillStyle = '#c17e4c';
+  c.beginPath();
+  c.moveTo(0, h);
+  for (let x = 0; x <= w; x += 8) c.lineTo(x, wave(x));
+  c.lineTo(w, h);
+  c.fill();
+}
+
+/**
+ * The far side of the volcano, lit by the lava that pours down it. The falls
+ * themselves move, so LevelScene adds them. Repeats every `w` pixels.
+ */
+function drawCaveWall(c: Ctx, w: number, h: number): void {
+  c.fillStyle = '#5c1c26';
+  c.beginPath();
+  c.moveTo(0, h);
+  for (let x = 0; x <= w; x += 8) {
+    c.lineTo(x, 24 + Math.sin((x / w) * Math.PI * 6) * 18 + Math.sin((x / w) * Math.PI * 14) * 10);
+  }
+  c.lineTo(w, h);
+  c.fill();
+  // Ledges of darker rock.
+  c.fillStyle = '#481522';
+  for (const [x, y, half] of [[330, 130, 90], [800, 90, 120], [860, 230, 80], [380, 260, 70], [1190, 170, 70], [60, 240, 50]]) {
+    c.beginPath();
+    c.moveTo(x - half, y);
+    c.lineTo(x + half, y - 8);
+    c.lineTo(x + half * 0.6, y + 26);
+    c.lineTo(x - half * 0.5, y + 40);
+    c.fill();
+  }
+  const glow = (x: number, y: number, r: number, strength: number) => {
+    const g = c.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, `rgba(255,140,50,${strength})`);
+    g.addColorStop(1, 'rgba(255,90,30,0)');
+    c.fillStyle = g;
+    c.fillRect(x - r, y - r, r * 2, r * 2);
+  };
+  // Only light the rock, not the air above it.
+  c.globalCompositeOperation = 'source-atop';
+  for (const fall of LAVA_FALLS) {
+    const x = fall.x + fall.w / 2;
+    // A lip for it to pour over, and light on the rock beside it.
+    for (const y of [Math.max(fall.y, 0) + 60, 190]) glow(x, y, 90 + fall.w, 0.4);
+    c.fillStyle = '#36101b';
+    c.beginPath();
+    c.ellipse(x, fall.y + 4, fall.w * 0.75, 13, 0, 0, Math.PI * 2);
+    c.fill();
+    glow(x, FALL_FOOT, 150 + fall.w, 0.8);
+  }
+  c.globalCompositeOperation = 'source-over';
+  c.fillStyle = '#ff7a1f';
+  c.fillRect(0, FALL_FOOT, w, h - FALL_FOOT);
+  c.fillStyle = '#ffc04a';
+  c.fillRect(0, FALL_FOOT, w, 5);
+}
+
+/** Dark pillars and spikes of rock. Repeats sideways every `w` pixels. */
+function drawRockPillars(c: Ctx, w: number, h: number): void {
+  const wave = (x: number) =>
+    h - 96 + Math.sin((x / w) * Math.PI * 4) * 22 + Math.sin((x / w) * Math.PI * 12) * 9;
+  c.fillStyle = '#34121f';
+  for (const [x, tall, half] of [[130, 150, 34], [205, 90, 24], [480, 200, 44], [560, 110, 26], [820, 130, 30], [1090, 190, 46], [1180, 100, 28], [1430, 160, 36]]) {
+    const y = wave(x);
+    c.beginPath();
+    c.moveTo(x - half, y + 24);
+    c.lineTo(x - half * 0.45, y - tall * 0.5);
+    c.lineTo(x, y - tall);
+    c.lineTo(x + half * 0.4, y - tall * 0.42);
+    c.lineTo(x + half, y + 24);
+    c.fill();
+  }
   c.beginPath();
   c.moveTo(0, h);
   for (let x = 0; x <= w; x += 8) c.lineTo(x, wave(x));

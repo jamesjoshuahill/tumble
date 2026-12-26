@@ -39,7 +39,8 @@ const loopOf = (w: World) => w.level.tracks.flatMap((t) => t.loops)[0];
 /** Holds right, and jumps at enemies. */
 function bot(w: World): Input {
   const p = w.player;
-  const threat = w.level.enemies.some((e) => e.alive && e.x > p.x && e.x - p.x < 60 + p.vx * 0.3);
+  const threat = [...w.level.enemies.filter((e) => e.alive), ...w.level.spikes.filter((s) => s.kind === 'stalagmite')]
+    .some((e) => e.x > p.x && e.x - p.x < 60 + p.vx * 0.3);
   const track = p.track;
   // On the stepping stones, jump from the edge.
   const edge = track?.kind === 'platform' && track.length - p.s < 40;
@@ -49,7 +50,7 @@ function bot(w: World): Input {
 test('running builds up to top speed and coasts to a stop', () => {
   const w = new World();
   wait(w, RIGHT, 0.5);
-  assert.ok(w.player.speed > 100 && w.player.speed < 250, 'speed builds gradually');
+  assert.ok(w.player.speed > 100 && w.player.speed < 320, 'speed builds gradually');
   const speed = w.player.speed;
   wait(w, IDLE, 0.1);
   assert.ok(w.player.speed > 0 && w.player.speed < speed, 'momentum carries on');
@@ -86,12 +87,28 @@ test('slopes speed you up downhill and slow you down uphill', () => {
   assert.ok(w.player.speed > 400 - TUNING.friction * 0.4, `downhill ${w.player.speed}`);
 });
 
+test('setting off is brisk, even up the steepest slope', () => {
+  const w = new World();
+  wait(w, RIGHT, 0.25);
+  assert.ok(w.player.speed > 150, `on the flat ${w.player.speed}`);
+  // Level 1's steepest: 150 up over 420, met half-way.
+  const camp = w.level.tracks[0].loops[1];
+  const x = camp.cx + camp.shift + 320 + 700 + 210;
+  place(w, x, 0);
+  const from = w.player.x;
+  wait(w, RIGHT, 0.5);
+  assert.ok(w.player.x - from > 40, `uphill ${w.player.x - from}`);
+});
+
 test('a running player goes right round every loop, in both directions', () => {
-  for (const info of LEVELS) for (let n = 0; n < 8; n++) {
+  // The volcano has spinning fire bars instead.
+  const loops = { kettlers: 4, dunes: 4, volcano: 0 };
+  for (const info of LEVELS) for (let n = 0; n < Math.max(1, loops[info.id] * 2); n++) {
     const dir = n % 2 ? -1 : 1;
     const w = new World(info.create());
-    assert.equal(w.level.tracks.flatMap((t) => t.loops).length, 4);
-    w.level.enemies.length = 0;
+    assert.equal(w.level.tracks.flatMap((t) => t.loops).length, loops[info.id]);
+    if (!loops[info.id]) continue;
+    w.level.enemies.length = w.level.spikes.length = 0;
     const loop = w.level.tracks.flatMap((t) => t.loops)[n >> 1];
     const [entry, exit] = dir > 0 ? [loop.cx, loop.cx + loop.shift] : [loop.cx + loop.shift, loop.cx];
     place(w, entry - dir * 350, dir * 540);
@@ -220,6 +237,100 @@ test('enemies are heard only when near, alive and before the finish', () => {
   assert.equal(w.hear(e).volume, 0);
 });
 
+test('lava crabs stop to spew lava straight up, and it hurts even a ball', () => {
+  const w = new World(LEVELS[2].create());
+  w.level.spikes.length = w.level.fireBars.length = 0;
+  w.level.enemies.length = 1;
+  const e = w.level.enemies[0];
+  let spews = 0;
+  for (let t = 0; t < 3.9 * 3; t += DT) {
+    const x = e.x;
+    if (w.step(IDLE).some((ev) => ev.type === 'spew')) spews++;
+    if (w.blobs.some((b) => b.vy < -490)) assert.equal(e.x, x, 'stands still');
+    for (const blob of w.blobs) assert.ok(blob.x > e.minX - 2 && blob.x < e.maxX + 2, 'never flies sideways');
+  }
+  assert.equal(spews, 3);
+  const p = w.player;
+  p.track = null;
+  p.ball = true;
+  p.y -= 100;
+  w.rings = 3;
+  w.blobs.push({ x: p.x, y: p.y, vy: 0 });
+  assert.ok(w.step(IDLE).some((ev) => ev.type === 'hurt'));
+});
+
+test('fire bars hurt, but every one can be run past with good timing', () => {
+  const { fireBars } = LEVELS[2].create();
+  assert.ok(fireBars.length > 4);
+  fireBars.forEach((_, i) => {
+    let clean = 0;
+    const tries = 24;
+    for (let n = 0; n < tries; n++) {
+      const w = new World(LEVELS[2].create());
+      const bar = w.level.fireBars[i];
+      w.level.enemies.length = w.level.spikes.length = 0;
+      w.level.fireBars.splice(0, Infinity, bar);
+      bar.angle = (n / tries) * Math.PI;
+      place(w, bar.x - bar.half - 100, 250);
+      w.rings = 3;
+      if (!wait(w, RIGHT, 1.2).some((ev) => ev.type === 'hurt')) clean++;
+    }
+    assert.ok(clean > tries * 0.2 && clean < tries * 0.9, `bar ${i}: ${clean} of ${tries} clean`);
+  });
+});
+
+test('stalagmites hurt, but can be jumped', () => {
+  const w = new World(LEVELS[2].create());
+  const spike = w.level.spikes[0];
+  w.level.spikes.length = 1;
+  w.level.enemies.length = 0;
+  const start = () => {
+    place(w, spike.x - 200, 300);
+    w.rings = 3;
+  };
+  start();
+  const jump = (w: World): Input => ({ move: 1, jump: w.player.x > spike.x - 110 && w.player.x < spike.x });
+  const over = run(w, jump, (w) => w.player.x > spike.x + 100, 2);
+  assert.ok(!over.some((ev) => ev.type === 'hurt'));
+  start();
+  assert.ok(wait(w, RIGHT, 1).some((ev) => ev.type === 'hurt'));
+});
+
+test('stalactites shake, fall on you, and come back with the checkpoint', () => {
+  const w = new World(LEVELS[2].create());
+  const spike = w.level.spikes.find((s) => s.kind === 'stalactite')!;
+  w.level.spikes.splice(0, Infinity, spike);
+  w.level.enemies.length = 0;
+  const state = () => spike.state;
+  wait(w, IDLE, 1);
+  assert.equal(state(), 'still');
+  place(w, spike.x, 0);
+  w.rings = 3;
+  wait(w, IDLE, 0.3);
+  assert.ok(state() === 'loose' && spike.y === spike.homeY, 'gives a warning');
+  const fell = wait(w, IDLE, 1.5);
+  assert.ok(fell.some((ev) => ev.type === 'hurt') && fell.some((ev) => ev.type === 'shatter'));
+  assert.equal(state(), 'gone');
+  w.player.track = null;
+  w.player.x = 200;
+  w.player.y = w.level.lava! + 1;
+  assert.ok(w.step(IDLE).some((ev) => ev.type === 'respawn'), 'lava is deadly');
+  assert.ok(state() === 'still' && spike.y === spike.homeY);
+});
+
+test('nothing dangerous is by a checkpoint, and lava is below all ground', () => {
+  for (const { create } of LEVELS) {
+    const level = create();
+    for (const x of level.checkpoints) {
+      for (const e of level.enemies) assert.ok(x < e.minX - 60 || x > e.maxX + 60);
+      for (const b of level.fireBars) assert.ok(Math.abs(x - b.x) > b.half + 150);
+      for (const s of level.spikes) assert.ok(Math.abs(x - s.x) > 150);
+    }
+    const ground = level.tracks.filter((t) => t.kind !== 'wall').flatMap((t) => t.points.map((p) => p.y));
+    if (level.lava) assert.ok(Math.max(...ground) < level.lava - 50);
+  }
+});
+
 test('every song has a full bar of tune for each chord', () => {
   assert.equal(Math.round(pitchOf('A4')), 440);
   assert.equal(Math.round(pitchOf('C4')), 262);
@@ -238,10 +349,10 @@ test('every pit can be crossed slowly, using the platforms', () => {
     const walls = info.create().tracks.filter((t) => t.kind === 'wall').map((t) => t.minX);
     return walls.flatMap((x, i) => (i % 2 ? [] : [{ info, left: x, right: walls[i + 1] }]));
   });
-  assert.equal(pits.length, 3);
+  assert.equal(pits.length, 6);
   for (const { info, left, right } of pits) {
   const w = new World(info.create());
-  w.level.enemies.length = 0;
+  w.level.enemies.length = w.level.spikes.length = w.level.fireBars.length = 0;
   const stones = w.level.tracks.filter((t) => t.kind === 'platform' && t.minX > left && t.maxX < right);
   // From rest at the foot of the ramp, run up and off the end.
   place(w, left - 400, 0);
@@ -251,7 +362,7 @@ test('every pit can be crossed slowly, using the platforms', () => {
     // A deliberate hop: steer to the middle, land, stop.
     const steer = (jump: boolean) => (w: World): Input => {
       const p = w.player;
-      const ahead = centre - (p.x + p.vx * 0.12);
+      const ahead = centre - (p.x + p.vx * 0.22);
       return { move: Math.abs(ahead) < 6 ? 0 : ahead > 0 ? 1 : -1, jump };
     };
     if (w.player.track) w.step(steer(true)(w));
@@ -269,7 +380,8 @@ for (const info of LEVELS) test(`${info.name} can be finished`, () => {
   const count = (type: GameEvent['type']) => events.filter((e) => e.type === type).length;
   console.log(`${info.name}: finished in ${w.time.toFixed(1)}s, ${w.rings}/${w.level.rings.length} rings, ` +
     `${w.defeated} enemies, hurt ${count('hurt')}, respawned ${count('respawn')}`);
-  assert.equal(count('respawn'), 0);
+  // The volcano is meant to be hard, so the simple-minded bot may need a few goes.
+  assert.ok(count('respawn') <= (info.id === 'volcano' ? 6 : 0), `sent back ${count('respawn')} times`);
   wait(w, RIGHT, 4);
   assert.equal(w.player.speed, 0, 'comes to rest after the line');
   assert.ok(w.player.x < w.level.width);

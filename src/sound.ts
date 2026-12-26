@@ -10,7 +10,7 @@ import { noise, noiseBuffer, tone } from './synth.ts';
 
 type Play = (ctx: AudioContext, out: AudioNode, at: number) => void;
 
-const MUSIC_VOLUME = { title: 0.8, level: 0.6 };
+const MUSIC_VOLUME = { title: 0.8, level: 0.6, volcano: 0.42 };
 
 function bell(ctx: AudioContext, out: AudioNode, at: number, pitch: number, gain: number, length = 0.6): void {
   // Partials that aren't whole multiples are what make it sound like metal.
@@ -36,11 +36,20 @@ const EFFECTS = {
     wobble.stop(at + 0.42);
   },
 
-  /** A small explosion, with a clank as the kettle comes apart. */
+  /** A small explosion, then a clatter as bits of kettle bounce about. */
   smashKettler: (ctx, out, at) => {
     noise(ctx, out, { at, length: 0.4, gain: 0.6, filter: 'lowpass', from: 4500, to: 200 });
     tone(ctx, out, { at, length: 0.3, gain: 0.5, from: 190, to: 45 });
-    bell(ctx, out, at + 0.02, 620, 0.12, 0.35);
+    // Bounces get closer together and quieter, as they do when things settle.
+    const hits = [
+      [0.01, 640], [0.05, 1130], [0.1, 870], [0.19, 1490], [0.25, 520], [0.33, 1240], [0.42, 760],
+      [0.5, 1680], [0.57, 980], [0.65, 1350], [0.71, 700], [0.77, 1540], [0.82, 1100], [0.86, 1420],
+    ];
+    hits.forEach(([start, pitch], i) => {
+      const loud = 1 - (i / hits.length) * 0.8;
+      bell(ctx, out, at + start, pitch, 0.2 * loud, 0.3);
+      noise(ctx, out, { at: at + start, length: 0.05, gain: 0.3 * loud, filter: 'bandpass', from: pitch * 3, q: 1.5 });
+    });
   },
 
   /** A bigger one, with a second thump and a shower of sand. */
@@ -49,6 +58,33 @@ const EFFECTS = {
     tone(ctx, out, { at, length: 0.55, gain: 0.7, from: 170, to: 34 });
     noise(ctx, out, { at: at + 0.11, length: 0.45, gain: 0.5, filter: 'lowpass', from: 2200, to: 120 });
     noise(ctx, out, { at: at + 0.15, length: 1, gain: 0.11, filter: 'highpass', from: 3500, attack: 0.15 });
+  },
+
+  /** A lava crab going off like a little volcano. */
+  spew: (ctx, out, at) => {
+    noise(ctx, out, { at, length: 0.8, gain: 0.8, filter: 'lowpass', from: 500, to: 1800, attack: 0.04 });
+    tone(ctx, out, { at, length: 0.5, gain: 0.5, from: 70, to: 190 });
+    [0.05, 0.17, 0.26, 0.4, 0.5].forEach((start, i) =>
+      tone(ctx, out, { at: at + start, length: 0.11, gain: 0.22, from: 190 + i * 45, to: 520 + i * 60 }));
+  },
+
+  /** Lava landing. */
+  splat: (ctx, out, at) => {
+    tone(ctx, out, { at, length: 0.12, gain: 0.25, from: 260, to: 90 });
+    noise(ctx, out, { at, length: 0.45, gain: 0.12, filter: 'highpass', from: 3000, to: 6000 });
+  },
+
+  /** A stalactite cracking loose: the warning to move. */
+  loosen: (ctx, out, at) => {
+    [0, 0.07, 0.12, 0.22, 0.31].forEach((start, i) =>
+      noise(ctx, out, { at: at + start, length: 0.06, gain: 0.7, filter: 'bandpass', from: 1500 - i * 170, q: 2 }));
+  },
+
+  shatter: (ctx, out, at) => {
+    noise(ctx, out, { at, length: 0.35, gain: 0.8, filter: 'lowpass', from: 3000, to: 250 });
+    tone(ctx, out, { at, length: 0.2, gain: 0.5, from: 150, to: 50 });
+    [0.08, 0.15, 0.24].forEach((start) =>
+      noise(ctx, out, { at: at + start, length: 0.07, gain: 0.3, filter: 'bandpass', from: 1300, q: 1.5 }));
   },
 
   /** A bump, and rings scattering. */
@@ -203,7 +239,7 @@ export class Sound {
   private readonly manager: Phaser.Sound.BaseSoundManager;
   private readonly ctx: AudioContext | null = null;
   private readonly out!: AudioNode;
-  private readonly voices: { kettler: Voice; sandMonster: Voice } | null = null;
+  private readonly voices: { squeal: Voice; growl: Voice } | null = null;
   private readonly songs = new Map<SongName, Promise<AudioBuffer>>();
   private wanted: SongName | null = null;
   private playing: { source: AudioBufferSourceNode; volume: GainNode } | null = null;
@@ -219,8 +255,8 @@ export class Sound {
     limiter.connect(destination);
     this.out = limiter;
     this.voices = {
-      kettler: new Voice(context, limiter, (out) => squeal(context, out)),
-      sandMonster: new Voice(context, limiter, (out) => growl(context, out)),
+      squeal: new Voice(context, limiter, (out) => squeal(context, out)),
+      growl: new Voice(context, limiter, (out) => growl(context, out)),
     };
     for (const name of Object.keys(SONGS) as SongName[]) this.songs.set(name, render(SONGS[name]));
   }
@@ -252,8 +288,8 @@ export class Sound {
   }
 
   /** Sets how loud the nearest enemy of a kind is. */
-  voice(kind: 'kettler' | 'sandMonster', heard: Heard): void {
-    this.voices?.[kind].set(heard);
+  voice(name: 'squeal' | 'growl', heard: Heard): void {
+    this.voices?.[name].set(heard);
   }
 
   /** Fades to a song, or to silence. Does nothing if it is already playing. */

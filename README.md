@@ -1,6 +1,6 @@
 # Tumble's Adventures
 
-A two-level momentum platform game for the browser, made with
+A three-level momentum platform game for the browser, made with
 [Phaser](https://phaser.io), TypeScript and [Vite](https://vite.dev).
 
 You are Tumble, a pangolin in a scarf. Run through each level, get round the
@@ -9,6 +9,8 @@ loops, collect rings, bounce on the enemies and reach the lantern gate:
 1. **Land of the Kettlers**, home of the clockwork Kettlers.
 2. **Dunes of Doom**, a desert where sand monsters creep along under the sand and
    burst out. Finish level 1 to unlock it.
+3. **Into the Volcano**, a hard one, with crabs that spew lava, spinning bars of
+   fire, falling stalactites and lava in the pits. Finish level 2 to unlock it.
 
 The characters and art are original, and are drawn in code at start-up, so there
 are no image files. The music and sound effects are made in code too.
@@ -56,6 +58,8 @@ npm run preview
 - Jumping curls you into a ball, which defeats enemies.
 - A shuddering mound of sand is a sand monster about to burst out. Buried
   monsters can't hurt you or be hit.
+- Lava crabs stop and swell just before they spew lava. Lava, fire and spikes hurt
+  you even in a ball. Run under a fire bar while it is level. A stalactite shakes before it falls.
 - Running into an enemy loses all your rings. With no rings, it sends you back to
   the last checkpoint, as does falling into a pit.
 - Checkpoints are lantern posts, which light up as you pass. Going back to one
@@ -71,7 +75,7 @@ The reasons behind the design, and how to add a level, are in
 | File                       | What it does                                         |
 | -------------------------- | ---------------------------------------------------- |
 | `src/sim/world.ts`         | Movement, collisions and rules; feel is in `TUNING`  |
-| `src/sim/level.ts`         | Both level layouts, and the order they come in       |
+| `src/sim/level.ts`         | The level layouts, and the order they come in       |
 | `src/sim/track.ts`         | Ground shapes: slopes, ramps, loops and pits         |
 | `src/scenes/LevelScene.ts` | Input, camera, animation and on-screen text          |
 | `src/scenes/TitleScene.ts` | Title screen and level choice                        |

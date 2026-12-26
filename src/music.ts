@@ -1,10 +1,10 @@
 /**
  * The tunes, written out as notes and rendered to a loop when the game starts.
- * Both are original to this game.
+ * All are original to this game.
  */
 import { noise, tone } from './synth.ts';
 
-export type SongName = 'title' | 'level';
+export type SongName = 'title' | 'level' | 'volcano';
 
 export interface Song {
   /** Beats per minute, with four beats to the bar. */
@@ -106,6 +106,66 @@ export const SONGS: Record<SongName, Song> = {
       for (let i = 0; i < 8; i++) {
         noise(ctx, out, { at: when(i), length: i % 2 ? 0.09 : 0.04, gain: 0.045, filter: 'highpass', from: 8000 });
       }
+    },
+  },
+
+  // Creeping and tense, for the volcano. The bass slides down by semitones in the
+  // second half, and the tune keeps leaning on notes that clash with it.
+  volcano: {
+    tempo: 126,
+    swing: 0,
+    chords: [
+      'E2 E3 G3 B3', 'E2 E3 G3 A#3', 'F2 F3 A3 B3', 'E2 E3 G3 A#3',
+      'E2 E3 G3 B3', 'D#2 F#3 A3 C4', 'F2 F3 A3 B3', 'B1 D#3 A3 C4',
+      'E2 G3 B3 D#4', 'D#2 F#3 A3 C4', 'D2 F3 G#3 B3', 'C#2 E3 G3 A#3',
+      'C2 E3 F#3 A#3', 'F2 F3 A3 B3', 'A#1 E3 G3 C#4', 'B1 D#3 A3 C4',
+    ],
+    tune: [
+      'E4 - F4 E4 - - B3 -', 'E4 - F4 E4 - - A#3 -', 'F4 - - E4 B3 - - -', '. . A#3 B3 A#3 - - -',
+      'E4 - F4 E4 - - G4 -', 'F#4 - - - C5 - B4 A4', 'B4 - - A4 F4 - - -', 'D#4 - - - . . C5 -',
+      'B4 - - - D#5 - B4 -', 'C5 - - A4 F#4 - - -', 'B4 - - G#4 F4 - - -', 'A#4 - - G4 E4 - - -',
+      'F#4 - E4 - A#4 - - -', 'B4 - C5 B4 F4 - - -', 'C#5 - - - G4 - A#4 -', 'A4 - C5 - D#5 - - -',
+    ],
+    band: ({ ctx, out, chord, notes, when, eighth }) => {
+      const [root, ...upper] = chord;
+      const bar = eighth * 8;
+      // Two low notes slightly apart, which throb against each other.
+      for (const from of [root * 2, root * 2.03]) {
+        tone(ctx, out, { at: when(0), length: bar, gain: 0.035, from, type: 'sawtooth', attack: 0.15, hold: true });
+      }
+      // A stalking bass that stops short.
+      for (const at of [0, 1, 3, 4, 6]) {
+        tone(ctx, out, { at: when(at), length: eighth * 0.8, gain: 0.22, from: root * 2, type: 'triangle' });
+        tone(ctx, out, { at: when(at), length: eighth * 0.5, gain: 0.05, from: root * 2, type: 'square' });
+      }
+      // Shivering strings.
+      for (let i = 0; i < 16; i++) {
+        const gain = 0.008 + 0.012 * (i / 16);
+        tone(ctx, out, { at: when(i / 2), length: eighth * 0.4, gain, from: upper[i % 3] * 4, type: 'sawtooth', attack: 0.02 });
+      }
+      // A ghostly, wavering tune.
+      for (const { pitch, at, length } of notes) {
+        const voice = tone(ctx, out, { at, length: length + 0.12, gain: 0.13, from: pitch, attack: 0.05, hold: true });
+        const reed = tone(ctx, out, { at, length: length + 0.05, gain: 0.05, from: pitch, type: 'triangle', attack: 0.04, hold: true });
+        const waver = ctx.createOscillator();
+        const depth = ctx.createGain();
+        waver.frequency.value = 5.5;
+        depth.gain.value = pitch * 0.014;
+        waver.connect(depth);
+        depth.connect(voice.frequency);
+        depth.connect(reed.frequency);
+        waver.start(at);
+        waver.stop(at + length + 0.12);
+      }
+      // A heartbeat, then a clank from somewhere deep in the rock.
+      for (const [at, gain] of [[0, 0.5], [1, 0.32], [4, 0.5], [5, 0.32]]) {
+        tone(ctx, out, { at: when(at), length: 0.22, gain, from: 120, to: 42 });
+      }
+      for (const [ratio, gain] of [[1, 0.05], [2.76, 0.03], [5.4, 0.015]]) {
+        tone(ctx, out, { at: when(6), length: 0.5, gain, from: 311 * ratio, attack: 0.002 });
+      }
+      noise(ctx, out, { at: when(6), length: 0.25, gain: 0.09, filter: 'bandpass', from: 900, q: 1.5 });
+      for (const at of [2, 3, 7]) noise(ctx, out, { at: when(at), length: 0.05, gain: 0.03, filter: 'highpass', from: 6000 });
     },
   },
 };

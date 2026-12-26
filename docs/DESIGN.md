@@ -13,6 +13,9 @@ them. The rest were choices made while building, and can change for a good reaso
   art**. Don't bring in Sonic names, characters, art or level designs.
 - **Asked for:** the names Tumble's Adventures, Land of the Kettlers (level 1)
   and Dunes of Doom (level 2, a desert with sand monsters).
+- **Asked for:** level 3 is inside a volcano and really hard, with monsters that
+  spew lava, a few stalagmites (more were too hard), stalactites, and falls of lava in the background. Its
+  name, Into the Volcano, was our choice.
 - **Asked for:** Tumble introduces himself by name at the start of level 1.
 - **Asked for:** the number of enemies defeated shows during play.
 - **Asked for:** each level unlocks by finishing the one before.
@@ -47,6 +50,9 @@ Phaser's physics isn't used: its bodies don't suit running round loops.
   through the ground. At `maxSpeed` it is about 9 px. Check this before raising
   the speed limit or lengthening the step.
 - Platforms only catch feet, so you can jump up through them.
+- **Asked for:** setting off is brisk, especially uphill. `launch` adds a push at
+  low speed that fades out by `launchSpeed`, so it doesn't change fast running. It
+  is off in loops, which still need a run-up.
 - All the numbers for feel are in `TUNING` in `src/sim/world.ts`. Level layouts
   depend on them, so run the tests after changing any.
 
@@ -80,10 +86,34 @@ in front.
 - **Kettlers** walk back and forth.
 - **Sand monsters** creep along buried, then burst out. Buried, they can't hurt or
   be hit. The mound always shows where they are, so a hit never feels unfair.
+- **Asked for:** Kettlers puff steam, faster as you get near, and smash with a big
+  clatter of metal: the lid, spout, handle and plates bounce along the ground.
 - **Asked for:** smashed sand monsters explode more than Kettlers do: a flash, sand
   clouds, and chunks, teeth and eyes that fly up and fall.
+- **Lava crabs** scuttle about, stop and swell, then spew. **Asked for:** they spew
+  only **upwards**, and look like nothing else in the game. The first version, a sand
+  monster with lava on it that threw blobs sideways, was rejected. The lava hurts
+  even a ball, so the safe moment to smash one is while it walks.
 - Any jump defeats an enemy, whichever side you hit it from. So does landing on
   one from above without jumping.
+
+## Volcano hazards
+
+- **Asked for:** no loops in this level. Spinning bars with fire on each end take
+  their place. Only the fire hurts, so you can run under while the bar is level.
+- A fire bar with a positive `spin` sweeps its low end towards you, which is far
+  harder: about one blind run in four gets past, against more than half. A test
+  checks that every bar can be passed.
+- Spikes hurt whatever Tumble is doing, but the test for touching them is a little
+  smaller than they look. A spike can't be smashed.
+- A stalactite shakes and cracks for 0.4 s before it falls. Its `reach` sets how
+  close you must be: about 300 px catches a slow player, about 550 a fast one. The
+  ones that fall are lighter, with glowing cracks. The small dark ones are scenery.
+- The cave roof is only drawn. Nothing bumps into it, as high jumps can go up past
+  it.
+- Lava in the pits works like any other pit. Pit edges are kept low in the level so
+  that the lava is in view as you cross.
+- Going back to a checkpoint puts stalactites back and clears lava from the air.
 
 ## Art
 
@@ -93,6 +123,8 @@ files. A level's colours and backdrop are its entry in `THEMES`.
 - Characters are drawn at double size and shown at half, to stay smooth.
 - Ground is pre-drawn in 1024 px wide textures. Filling such long shapes on every
   frame would be slow. The textures are large, so only one level's are kept.
+- The lava falls are the one part of a backdrop that moves. LevelScene keeps them
+  lined up with the far wall, using `LAVA_FALLS`.
 - Sand monsters sit behind the ground image, which hides the buried part.
 - Backdrop layers repeat sideways, so one-off things like the sun go in as separate
   images. The bottom rows are left clear, or WebGL shows a line at the top.
@@ -102,7 +134,8 @@ files. A level's colours and backdrop are its entry in `THEMES`.
 **Asked for:**
 
 - A mini explosion for smashing an enemy, a ting for a ring and a boing for a jump.
-- Chill, fun music on the title screen, and more exciting music in the levels.
+- Chill, fun music on the title screen, more exciting music in the levels, and
+  scarier music in the volcano.
 - Kettlers squeal like a boiling kettle when you are near. Sand monsters growl
   and roar.
 
@@ -128,9 +161,9 @@ Like the art, all sound is original and made in code; there are no sound files.
 3. Add its `id` to `LevelInfo`, `THEMES` in `src/art.ts` and `PICTURES` in
    `src/scenes/TitleScene.ts`. The type checker points out
    any you miss.
-4. Check the title screen: its cards are in one row, which fits two levels.
-5. Run the tests. Some loop over `LEVELS`, and expect four loops per level and
-   three pits in all, so update those numbers if yours differs.
+4. Check the title screen: its cards are in one row, which three levels fill.
+5. Run the tests. Some loop over `LEVELS`, and expect four loops in each level but
+   the volcano, and six pits in all, so update those numbers if yours differs.
 
 What has worked for layouts:
 
@@ -151,7 +184,7 @@ levels changes what existing players have unlocked.
 - `npm test` and `npm run build` must both pass.
 - Look at the game as well. The tests can't see drawing, and most of the changes
   asked for so far were about how things look.
-- Check it with WebGL, which players get. Phaser falls back to Canvas in some
+- Check it with WebGL, which players get: `game.renderer.type` is 2, not 1. Phaser falls back to Canvas in some
   headless browsers, and that hid a WebGL-only drawing fault.
 - Listen to it too. The tests only check that the tunes are written out properly.
 - In dev, `window.game` is the Phaser game, for driving it from a script.
