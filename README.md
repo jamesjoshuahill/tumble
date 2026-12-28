@@ -3,6 +3,9 @@
 A three-level momentum platform game for the browser, made with
 [Phaser](https://phaser.io), TypeScript and [Vite](https://vite.dev).
 
+**[Play it online](https://jamesjoshuahill.github.io/tumble/)**. You need a keyboard: there are no
+touch controls.
+
 You are Tumble, a pangolin in a scarf. Run through each level, get round the
 loops, collect rings, bounce on the enemies and reach the lantern gate:
 
@@ -39,6 +42,8 @@ from disk won't work. To try the build locally:
 ```sh
 npm run preview
 ```
+
+Pushes to `main` publish the site to GitHub Pages, if the tests and build pass.
 
 ## Controls
 
