@@ -38,6 +38,36 @@ The simulation always advances in steps of 1/120 s, whatever the frame rate, and
 the scene draws part-way between the last two. Results are repeatable, so don't
 use randomness or real time in `src/sim`.
 
+## Controls
+
+**Asked for:** mouse and touch as well as the keyboard, which works as it always has.
+
+- The mouse steers by which side of a resting place it is on, not which side of
+  Tumble. The camera looks up to 260 px ahead at speed, so he slides back across the
+  screen as he speeds up. Steering from where he is drawn would send him backwards as
+  he slowed. `restingX` is where he would stand without the look-ahead: the middle of
+  the view, or nearer the edge at either end of a level. It also stays steady in loops.
+- Within 60 px of that place he coasts.
+- A still mouse rests when a level starts or a movement key is pressed, and steers
+  again once it moves 10 px. Otherwise it would fight the keyboard, or set him off at
+  once. Movement keys always win over the mouse.
+- A jump is held until a simulation step has seen it, so a click shorter than a frame
+  still jumps.
+- Phaser reads the keys, and the title's cards. `src/input/input.ts` reads the mouse
+  and touch from the page itself, so that the bars beside the picture steer too, and
+  running and jumping work together.
+- The buttons and panels are HTML, in `index.html`, so they stay a size to tap on a
+  small phone. `src/page.ts` runs them, and each scene says what they do. The stage is
+  16:9 so that they sit on the picture. The touch controls sit at the window's edges.
+- Space and Enter on a button reached with Tab press only that button. `src/page.ts`
+  stops them at the body: Phaser's controls listen on the window, but its sound unlock
+  listens on the body and must still hear them.
+- The loudspeaker is crossed out until sound can start. The click that starts sound
+  mustn't mute it as well, so `src/page.ts` notes how things were when the press began.
+- The finish panel ignores clicks for half a second, so a last jump can't press it. It
+  is near the top to keep the gate in view, or under the picture on an upright phone.
+- Wording follows whichever of mouse and touch was used last.
+
 ## Movement
 
 Phaser's physics isn't used: its bodies don't suit running round loops.
@@ -151,8 +181,8 @@ Like the art, all sound is original and made in code; there are no sound files.
 - There is one squeal and one growl, following the loudest enemy of each kind. One
   for each enemy would be a din.
 - Phaser owns the audio output, and handles muting and pausing when the window
-  loses focus. Browsers allow no sound before the first key or click, so the title
-  screen says to press one.
+  loses focus. Browsers allow no sound before the first key, click or tap, so the
+  title screen asks for one.
 - Small speakers can't play much below 150 Hz, so sounds that matter need
   something higher in them.
 
@@ -197,4 +227,4 @@ between a Mac and a Linux container, run `npm ci` after switching.
 
 ## Not done yet
 
-There is no touch or gamepad control. Muting isn't remembered between visits.
+There is no gamepad control. Muting isn't remembered between visits.

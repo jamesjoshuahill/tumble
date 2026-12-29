@@ -3,6 +3,9 @@ import {
   CHUNK_W, LAVA_FALLS, RUN_FRAMES, SPRITE_SCALE, caveRoof, createBackdrop, createCeiling, createSprites, createTerrain,
   lavaFallHeight,
 } from '../art.ts';
+import { jumpSeen, readPointers, releaseAll, restMouse } from '../input/input.ts';
+import { restingX } from '../input/steer.ts';
+import { currentDevice, refreshSound, showFinish, showScreen, type Device } from '../page.ts';
 import { isUnlocked, unlock } from '../progress.ts';
 import { LEVELS, groundY, type Enemy, type LevelInfo } from '../sim/level.ts';
 import { DT, World, fireOf, swelling, type GameEvent, type Input } from '../sim/world.ts';
@@ -21,6 +24,11 @@ type Emitter = Phaser.GameObjects.Particles.ParticleEmitter;
 type EmitterConfig = Phaser.Types.GameObjects.Particles.ParticleEmitterConfig;
 
 type Keys = Record<'LEFT' | 'RIGHT' | 'UP' | 'A' | 'D' | 'W' | 'SPACE' | 'R' | 'ENTER' | 'ESC', Phaser.Input.Keyboard.Key>;
+
+const HOW_TO_PLAY: Record<Device, string> = {
+  mouse: 'Point left or right to run,  click to jump,  hold to jump higher',
+  touch: 'Arrows to run,  button to jump,  hold to jump higher',
+};
 
 /** Bits that fly up and fall back down. */
 const SOLID: EmitterConfig = {
@@ -55,6 +63,7 @@ export class LevelScene extends Phaser.Scene {
   private audio!: Sound;
   private spareTime = 0;
   private intro: Phaser.GameObjects.Text[] = [];
+  private howToPlay!: Phaser.GameObjects.Text;
   private greeting!: Phaser.GameObjects.Container;
   private lookAhead = 0;
   private runPhase = 0;
@@ -132,13 +141,18 @@ export class LevelScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.hushEnemies());
 
     const keyboard = this.input.keyboard;
-    if (!keyboard) throw new Error('This game needs a keyboard');
+    if (!keyboard) throw new Error('Phaser has no keyboard input');
     this.keys = keyboard.addKeys('LEFT,RIGHT,UP,A,D,W,SPACE,R,ENTER,ESC') as Keys;
+    for (const name of ['LEFT', 'RIGHT', 'A', 'D'] as const) this.keys[name].on('down', restMouse);
+    const soundSwitched = () => this.say(this.audio.muted ? 'Sound off' : 'Sound on');
     keyboard.on('keydown-M', (event: KeyboardEvent) => {
       if (event.repeat) return;
       this.audio.toggleMute();
-      this.say(this.audio.muted ? 'Sound off' : 'Sound on');
+      soundSwitched();
     });
+    showScreen({ audio: this.audio, soundSwitched, restart: () => this.playAgain(), title: () => this.toTitle() });
+    // So that the click or tap that got here doesn't also run or jump.
+    releaseAll();
     // Otherwise a key held while switching windows would stay down.
     const release = () => keyboard.resetKeys();
     this.game.events.on(Phaser.Core.Events.BLUR, release);
@@ -153,26 +167,21 @@ export class LevelScene extends Phaser.Scene {
 
   update(_time: number, delta: number): void {
     const { keys, world } = this;
+    refreshSound();
+    this.howToPlay.setText(HOW_TO_PLAY[currentDevice()]);
     const { JustDown } = Phaser.Input.Keyboard;
-    if (JustDown(keys.ESC)) {
-      this.scene.start('title', { index: this.index });
-      return;
-    }
-    if (JustDown(keys.R)) {
-      this.scene.restart({ index: this.index });
-      return;
-    }
+    if (JustDown(keys.ESC)) return this.toTitle();
+    if (JustDown(keys.R)) return this.playAgain();
     if (JustDown(keys.ENTER) && world.finished) {
-      if (this.index + 1 < LEVELS.length) this.scene.restart({ index: this.index + 1 });
-      else this.scene.start('title', { index: this.index });
-      return;
+      return this.index + 1 < LEVELS.length ? this.playNext() : this.toTitle();
     }
 
     const left = keys.LEFT.isDown || keys.A.isDown;
     const right = keys.RIGHT.isDown || keys.D.isDown;
+    const pointers = readPointers(restingX(world.player.x, world.level.width));
     const input: Input = {
-      move: left === right ? 0 : left ? -1 : 1,
-      jump: keys.SPACE.isDown || keys.UP.isDown || keys.W.isDown,
+      move: left && right ? 0 : left ? -1 : right ? 1 : pointers.move,
+      jump: keys.SPACE.isDown || keys.UP.isDown || keys.W.isDown || pointers.jump,
     };
 
     // Fixed steps, then draw part-way between the last two.
@@ -181,11 +190,24 @@ export class LevelScene extends Phaser.Scene {
     while (this.spareTime >= DT) {
       this.last = { x: world.player.x, y: world.player.y };
       for (const event of world.step(input)) this.react(event);
+      jumpSeen();
       this.spareTime -= DT;
     }
     this.audio.voice('squeal', world.hear('kettler'));
     this.audio.voice('growl', world.hear(this.info.id === 'volcano' ? 'lavaCrab' : 'sandMonster'));
     this.draw(dt, this.spareTime / DT);
+  }
+
+  private playAgain(): void {
+    this.scene.restart({ index: this.index });
+  }
+
+  private playNext(): void {
+    this.scene.restart({ index: this.index + 1 });
+  }
+
+  private toTitle(): void {
+    this.scene.start('title', { index: this.index });
   }
 
   private draw(dt: number, blend: number): void {
@@ -532,10 +554,8 @@ export class LevelScene extends Phaser.Scene {
   }
 
   private showIntro(): void {
-    this.intro = [
-      this.label(VIEW_W / 2, 190, this.info.name, 76).setOrigin(0.5),
-      this.label(VIEW_W / 2, 262, 'Arrow keys or A / D to run,  Space to jump,  R to restart,  M to mute,  Esc for levels', 26).setOrigin(0.5),
-    ];
+    this.howToPlay = this.label(VIEW_W / 2, 262, HOW_TO_PLAY[currentDevice()], 26).setOrigin(0.5);
+    this.intro = [this.label(VIEW_W / 2, 190, this.info.name, 76).setOrigin(0.5), this.howToPlay];
     // Tumble says hello, in a speech bubble that follows along.
     const bubble = this.add.graphics();
     const words = this.add
@@ -557,17 +577,18 @@ export class LevelScene extends Phaser.Scene {
     this.notice = null;
     for (const label of this.intro) label.setVisible(false);
     this.greeting.setVisible(false);
-    const labels = [
-      this.label(VIEW_W / 2, 90, 'Level clear!', 76).setOrigin(0.5),
-      this.label(
-        VIEW_W / 2,
-        210,
-        `Time  ${world.time.toFixed(1)} s\nRings  ${world.rings} / ${rings.length}\n${this.info.enemies}  ${world.defeated} / ${enemies.length}`,
-        34,
-      ).setOrigin(0.5).setLineSpacing(8),
-      this.label(VIEW_W / 2, 318, next ? `${next.name} unlocked!  Press Enter to play it` : 'You finished every level!  Press Enter', 26).setOrigin(0.5),
-    ];
-    for (const label of labels) label.setAlpha(0);
-    this.tweens.add({ targets: labels, alpha: 1, duration: 400, delay: 300 });
+    // The panel has the same counts, and may cover these on a small screen.
+    this.hud.setVisible(false);
+    showFinish({
+      counts: [
+        `Time  ${world.time.toFixed(1)} s`,
+        `Rings  ${world.rings} / ${rings.length}`,
+        `${this.info.enemies}  ${world.defeated} / ${enemies.length}`,
+      ],
+      news: next ? `${next.name} unlocked!` : 'You finished every level!',
+      next: next && (() => this.playNext()),
+      again: () => this.playAgain(),
+      choose: () => this.toTitle(),
+    });
   }
 }

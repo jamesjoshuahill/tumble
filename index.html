@@ -2,17 +2,74 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Tumble's Adventures</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%23f0703c'/><circle cx='16' cy='16' r='7' fill='%23ffe9c9'/></svg>" />
-    <style>
-      html, body { margin: 0; height: 100%; background: #2a1b45; overflow: hidden; }
-      #game { width: 100%; height: 100%; }
-      canvas { display: block; }
-    </style>
+    <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <div id="game"></div>
+    <p id="turn">Turn your phone sideways for a bigger picture</p>
+
+    <main id="stage">
+      <div id="game"></div>
+
+      <div id="corner">
+        <button id="keyboard" class="icon" aria-label="Keyboard controls" aria-expanded="false" aria-controls="keys">
+          <svg viewBox="0 0 24 24">
+            <rect x="2" y="5.5" width="20" height="13" rx="2.5" />
+            <path d="M6 9.5h.01M10 9.5h.01M14 9.5h.01M18 9.5h.01M6 12.5h.01M10 12.5h.01M14 12.5h.01M18 12.5h.01M8.5 15.5h7" />
+          </svg>
+        </button>
+        <button id="sound" class="icon" aria-label="Sound" aria-pressed="false">
+          <svg viewBox="0 0 24 24">
+            <path class="solid" d="M3.5 9.5h4l5-4.5v14l-5-4.5h-4z" />
+            <path class="on" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" />
+            <path class="off" d="M16 9.5l5 5M21 9.5l-5 5" />
+          </svg>
+        </button>
+        <button id="restart" class="icon" aria-label="Restart the level" hidden>
+          <svg viewBox="0 0 24 24">
+            <path d="M5 12a7.5 7.5 0 1 0 2.5-5.6M7.5 2.5v4.2h4.2" />
+          </svg>
+        </button>
+        <button id="home" class="icon" aria-label="Back to the title" hidden>
+          <svg viewBox="0 0 24 24">
+            <path d="M3 11.5l9-8 9 8M5.5 9.5V20h13V9.5M10 20v-6h4v6" />
+          </svg>
+        </button>
+      </div>
+
+      <dl id="keys" hidden>
+        <div><dt>← → or A D</dt><dd>Run, or choose a level</dd></div>
+        <div><dt>Space, ↑ or W</dt><dd>Jump; hold to go higher</dd></div>
+        <div><dt>Enter</dt><dd>Play the level, or carry on</dd></div>
+        <div><dt>R</dt><dd>Restart the level</dd></div>
+        <div><dt>Esc</dt><dd>Back to the title</dd></div>
+        <div><dt>M</dt><dd>Sound on or off</dd></div>
+      </dl>
+
+      <section id="finished" aria-live="polite" hidden>
+        <h1>Level clear!</h1>
+        <p id="counts"></p>
+        <p id="news"></p>
+        <div>
+          <button id="next">Next level</button>
+          <button id="again">Play again</button>
+          <button id="choose">Choose a level</button>
+        </div>
+      </section>
+    </main>
+
+    <div id="touch" aria-hidden="true" hidden>
+      <div id="pad">
+        <svg viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6" /></svg>
+        <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+      </div>
+      <div id="jump">
+        <svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
+      </div>
+    </div>
+
     <noscript>This game needs JavaScript.</noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>

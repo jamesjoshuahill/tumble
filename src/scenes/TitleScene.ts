@@ -1,5 +1,6 @@
 import * as Phaser from 'phaser';
 import { SPRITE_SCALE, createBackdrop, createSprites } from '../art.ts';
+import { currentDevice, refreshSound, showScreen } from '../page.ts';
 import { isUnlocked } from '../progress.ts';
 import { LEVELS } from '../sim/level.ts';
 import { soundFor, type Sound } from '../sound.ts';
@@ -11,6 +12,8 @@ const PICTURES = { kettlers: 'kettler0', dunes: 'monster0', volcano: 'crab0' };
 /** The title, and the choice of level. */
 export class TitleScene extends Phaser.Scene {
   private selected = 0;
+  /** The card a click or tap began on. */
+  private pressed: number | null = null;
   private outlines: Phaser.GameObjects.Graphics[] = [];
   private hint!: Phaser.GameObjects.Text;
   private audio!: Sound;
@@ -24,6 +27,7 @@ export class TitleScene extends Phaser.Scene {
     // Coming in fresh, offer the furthest level reached.
     const reached = LEVELS.filter((_, i) => isUnlocked(i)).length - 1;
     this.selected = data.index ?? reached;
+    this.pressed = null;
   }
 
   create(): void {
@@ -43,7 +47,8 @@ export class TitleScene extends Phaser.Scene {
     this.select(this.selected);
     this.audio = soundFor(this);
     this.audio.music('title');
-    this.soundHint = this.text(VIEW_W - 24, 30, '', 20).setOrigin(1, 0.5);
+    this.soundHint = this.text(24, 30, '', 20).setOrigin(0, 0.5);
+    showScreen({ audio: this.audio });
 
     this.input.keyboard?.on('keydown', (event: KeyboardEvent) => {
       if (event.repeat) return;
@@ -56,9 +61,14 @@ export class TitleScene extends Phaser.Scene {
   }
 
   update(): void {
-    this.soundHint.setText(this.audio.waiting
-      ? 'Press any key for sound'
-      : `M to turn sound ${this.audio.muted ? 'on' : 'off'}`);
+    refreshSound();
+    const touch = currentDevice() === 'touch';
+    this.soundHint
+      .setText(touch ? 'Tap anywhere for sound' : 'Click or press any key for sound')
+      .setVisible(this.audio.waiting);
+    this.hint.setText(!isUnlocked(this.selected)
+      ? 'This level is locked'
+      : touch ? 'Tap a level to play' : 'Click a level to play');
   }
 
   private card(index: number, x: number): Phaser.GameObjects.Graphics {
@@ -82,7 +92,11 @@ export class TitleScene extends Phaser.Scene {
       .on('pointerover', () => this.select(index))
       .on('pointerdown', () => {
         this.select(index);
-        this.play();
+        this.pressed = index;
+      })
+      // On letting go, so that the press doesn't carry into the level as a jump.
+      .on('pointerup', () => {
+        if (this.pressed === index) this.play();
       });
     return outline;
   }
@@ -91,9 +105,6 @@ export class TitleScene extends Phaser.Scene {
     if (index < 0 || index >= LEVELS.length) return;
     this.selected = index;
     this.outlines.forEach((outline, i) => outline.setVisible(i === index));
-    this.hint.setText(isUnlocked(index)
-      ? 'Left and right to choose,  Enter to play'
-      : 'This level is locked');
   }
 
   private play(): void {
