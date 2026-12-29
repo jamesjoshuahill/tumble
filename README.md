@@ -3,8 +3,8 @@
 A three-level momentum platform game for the browser, made with
 [Phaser](https://phaser.io), TypeScript and [Vite](https://vite.dev).
 
-**[Play it online](https://jamesjoshuahill.github.io/tumble/)**. You need a keyboard: there are no
-touch controls.
+**[Play it online](https://jamesjoshuahill.github.io/tumble/)**, with a mouse, a touch screen or a
+keyboard.
 
 You are Tumble, a pangolin in a scarf. Run through each level, get round the
 loops, collect rings, bounce on the enemies and reach the lantern gate:
@@ -47,14 +47,19 @@ Pushes to `main` publish the site to GitHub Pages, if the tests and build pass.
 
 ## Controls
 
-| Key                   | Action                               |
-| --------------------- | ------------------------------------ |
-| Left / Right or A / D | Run                                  |
-| Space, Up or W        | Jump (hold for a higher jump)        |
-| R                     | Restart the level                    |
-| M                     | Sound on or off                      |
-| Esc                   | Back to the title and level choice   |
-| Enter                 | Play the chosen level, or carry on   |
+|                  | Mouse                             | Touch                     | Keyboard              |
+| ---------------- | --------------------------------- | ------------------------- | --------------------- |
+| Run              | Point to the side to run          | Arrows, bottom left       | Left / Right or A / D |
+| Jump             | Click                             | Jump button, bottom right | Space, Up or W        |
+| Sound on or off  | Loudspeaker, top right            | The same                  | M                     |
+| Restart          | Round arrow, top right            | The same                  | R                     |
+| Back to title    | House, top right                  | The same                  | Esc                   |
+| Choose a level   | Click its card                    | Tap its card              | Left / Right, Enter   |
+| After finishing  | Buttons on the panel              | The same                  | Enter to carry on     |
+
+Hold a jump for longer to go higher. Point close to the middle of the screen, or close
+to Tumble at either end of a level, to slow down. The keyboard button, top right,
+shows the keys while you play. On a phone, turn it sideways for a bigger picture.
 
 ## How it plays
 
@@ -82,14 +87,19 @@ The reasons behind the design, and how to add a level, are in
 | `src/sim/world.ts`         | Movement, collisions and rules; feel is in `TUNING`  |
 | `src/sim/level.ts`         | The level layouts, and the order they come in       |
 | `src/sim/track.ts`         | Ground shapes: slopes, ramps, loops and pits         |
-| `src/scenes/LevelScene.ts` | Input, camera, animation and on-screen text          |
+| `src/scenes/LevelScene.ts` | Camera, animation, on-screen text and reading keys   |
 | `src/scenes/TitleScene.ts` | Title screen and level choice                        |
+| `src/input/input.ts`       | Mouse and touch controls                             |
+| `src/input/steer.ts`       | Which way to run for where the mouse points          |
+| `src/page.ts`              | Buttons and panels on top of the picture             |
+| `index.html`, `src/style.css` | What those buttons and panels are, and their look |
 | `src/sound.ts`             | Sound effects, enemy noises and playing the music    |
 | `src/music.ts`             | The tunes, as notes                                  |
 | `src/synth.ts`             | Tones and noise that all the sound is made from      |
 | `src/progress.ts`          | Remembers unlocked levels                            |
 | `src/art.ts`               | Draws all the art; each level's colours in `THEMES`  |
 | `tests/world.test.ts`      | Plays the simulation without a browser               |
+| `tests/steer.test.ts`      | Steers the simulation with a pointer                 |
 
 The simulation in `src/sim` doesn't use Phaser, so the tests can run it directly
 in Node:

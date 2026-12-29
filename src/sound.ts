@@ -275,6 +275,12 @@ export class Sound {
     if (!this.waiting) this.manager.mute = !this.manager.mute;
   }
 
+  /** For a press that may also be the one that lets sound start. */
+  turnOn(): void {
+    this.manager.mute = false;
+    if (this.waiting) void this.ctx?.resume();
+  }
+
   play(name: EffectName, { volume, pan }: Heard = { volume: 1, pan: 0 }): void {
     const { ctx } = this;
     // While paused the clock stands still, so sounds would pile up and all play at once.
